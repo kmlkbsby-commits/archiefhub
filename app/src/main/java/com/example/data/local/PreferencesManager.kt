@@ -1,0 +1,79 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.UserPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "archiefhub_prefs")
+
+class PreferencesManager(private val context: Context) {
+
+    private object Keys {
+        val COUNTRY = stringPreferencesKey("selected_country")
+        val LANGUAGE = stringPreferencesKey("selected_language")
+        val THEME_MODE = stringPreferencesKey("theme_mode") // SYSTEM, LIGHT, DARK
+        val QUIET_HOURS = booleanPreferencesKey("quiet_hours")
+        val RULES_ACCEPTED = booleanPreferencesKey("rules_accepted")
+        val GOOGLE_SIGNED_IN = booleanPreferencesKey("google_signed_in")
+        val USER_EMAIL = stringPreferencesKey("user_email")
+        val USER_NAME = stringPreferencesKey("user_name")
+    }
+
+    val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        val themeModeStr = prefs[Keys.THEME_MODE] ?: "SYSTEM"
+        val isDark = when (themeModeStr) {
+            "LIGHT" -> false
+            "DARK" -> true
+            else -> null
+        }
+        UserPreferences(
+            selectedCountryCode = prefs[Keys.COUNTRY] ?: "NL",
+            selectedLanguageCode = prefs[Keys.LANGUAGE] ?: "nl",
+            isDarkMode = isDark,
+            quietHoursEnabled = prefs[Keys.QUIET_HOURS] ?: true,
+            communityRulesAccepted = prefs[Keys.RULES_ACCEPTED] ?: false,
+            isGoogleSignedIn = prefs[Keys.GOOGLE_SIGNED_IN] ?: false,
+            userEmail = prefs[Keys.USER_EMAIL],
+            userName = prefs[Keys.USER_NAME]
+        )
+    }
+
+    suspend fun setCountry(countryCode: String) {
+        context.dataStore.edit { it[Keys.COUNTRY] = countryCode }
+    }
+
+    suspend fun setLanguage(languageCode: String) {
+        context.dataStore.edit { it[Keys.LANGUAGE] = languageCode }
+    }
+
+    suspend fun setThemeMode(mode: String) { // "SYSTEM", "LIGHT", "DARK"
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    suspend fun setQuietHours(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.QUIET_HOURS] = enabled }
+    }
+
+    suspend fun setCommunityRulesAccepted(accepted: Boolean) {
+        context.dataStore.edit { it[Keys.RULES_ACCEPTED] = accepted }
+    }
+
+    suspend fun setGoogleSignedIn(signedIn: Boolean, email: String? = null, name: String? = null) {
+        context.dataStore.edit {
+            it[Keys.GOOGLE_SIGNED_IN] = signedIn
+            if (email != null) it[Keys.USER_EMAIL] = email else it.remove(Keys.USER_EMAIL)
+            if (name != null) it[Keys.USER_NAME] = name else it.remove(Keys.USER_NAME)
+        }
+    }
+
+    suspend fun clearAllData() {
+        context.dataStore.edit { it.clear() }
+    }
+}

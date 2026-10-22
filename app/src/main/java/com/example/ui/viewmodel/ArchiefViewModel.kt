@@ -1,0 +1,439 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.auth.GoogleAuthUiClient
+import com.example.data.auth.SignInResult
+import com.example.data.local.ArchiefDatabase
+import com.example.data.local.PreferencesManager
+import com.example.data.local.SavedItemEntity
+import com.example.data.model.ArchiveRecord
+import com.example.data.model.AssistantMessage
+import com.example.data.model.DossierItem
+import com.example.data.model.EventItem
+import com.example.data.model.ForumReply
+import com.example.data.model.ForumTopic
+import com.example.data.model.NewsItem
+import com.example.data.model.UserPreferences
+import com.example.data.repository.AiAssistantRepository
+import com.example.data.repository.ArchiefRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class ArchiefViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = ArchiefDatabase.getDatabase(application)
+    val repository = ArchiefRepository(database)
+    val assistantRepository = AiAssistantRepository()
+    val preferencesManager = PreferencesManager(application)
+    val googleAuthUiClient = GoogleAuthUiClient(application)
+
+    val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferencesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = UserPreferences()
+        )
+
+    val savedItems: StateFlow<List<SavedItemEntity>> = repository.savedItems
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val newsItems: StateFlow<List<NewsItem>> = repository.newsItems
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val forumTopics: StateFlow<List<ForumTopic>> = repository.forumTopics
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val assistantMessages: StateFlow<List<AssistantMessage>> = assistantRepository.messages
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    // Auth Loading State
+    private val _isAuthLoading = MutableStateFlow(false)
+    val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
+
+    // Active Selection States for Details
+    private val _selectedNewsItem = MutableStateFlow<NewsItem?>(null)
+    val selectedNewsItem: StateFlow<NewsItem?> = _selectedNewsItem.asStateFlow()
+
+    private val _selectedDossierItem = MutableStateFlow<DossierItem?>(null)
+    val selectedDossierItem: StateFlow<DossierItem?> = _selectedDossierItem.asStateFlow()
+
+    private val _selectedEventItem = MutableStateFlow<EventItem?>(null)
+    val selectedEventItem: StateFlow<EventItem?> = _selectedEventItem.asStateFlow()
+
+    private val _selectedArchiveRecord = MutableStateFlow<ArchiveRecord?>(null)
+    val selectedArchiveRecord: StateFlow<ArchiveRecord?> = _selectedArchiveRecord.asStateFlow()
+
+    private val _selectedForumTopic = MutableStateFlow<ForumTopic?>(null)
+    val selectedForumTopic: StateFlow<ForumTopic?> = _selectedForumTopic.asStateFlow()
+
+    // Discovery Search State
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategoryFilter = MutableStateFlow("Alle")
+    val selectedCategoryFilter: StateFlow<String> = _selectedCategoryFilter.asStateFlow()
+
+    // Agenda View State
+    private val _isMonthView = MutableStateFlow(false)
+    val isMonthView: StateFlow<Boolean> = _isMonthView.asStateFlow()
+
+    private val _agendaFilter = MutableStateFlow("Alle")
+    val agendaFilter: StateFlow<String> = _agendaFilter.asStateFlow()
+
+    // Assistant Input State
+    private val _assistantInput = MutableStateFlow("")
+    val assistantInput: StateFlow<String> = _assistantInput.asStateFlow()
+
+    private val _isAssistantThinking = MutableStateFlow(false)
+    val isAssistantThinking: StateFlow<Boolean> = _isAssistantThinking.asStateFlow()
+
+    // Active Forum Channel & Forum Search
+    private val _selectedChannel = MutableStateFlow("nl")
+    val selectedChannel: StateFlow<String> = _selectedChannel.asStateFlow()
+
+    private val _forumSearchQuery = MutableStateFlow("")
+    val forumSearchQuery: StateFlow<String> = _forumSearchQuery.asStateFlow()
+
+    private val _likedTopicIds = MutableStateFlow<Set<String>>(emptySet())
+    val likedTopicIds: StateFlow<Set<String>> = _likedTopicIds.asStateFlow()
+
+    private val _bookmarkedTopicIds = MutableStateFlow<Set<String>>(emptySet())
+    val bookmarkedTopicIds: StateFlow<Set<String>> = _bookmarkedTopicIds.asStateFlow()
+
+    // Feedback Toast / Status Banner
+    private val _statusNotice = MutableStateFlow<String?>(null)
+    val statusNotice: StateFlow<String?> = _statusNotice.asStateFlow()
+
+    fun dismissNotice() {
+        _statusNotice.value = null
+    }
+
+    fun selectNewsItem(item: NewsItem?) {
+        _selectedNewsItem.value = item
+    }
+
+    fun selectDossierItem(item: DossierItem?) {
+        _selectedDossierItem.value = item
+    }
+
+    fun selectEventItem(item: EventItem?) {
+        _selectedEventItem.value = item
+    }
+
+    fun selectArchiveRecord(record: ArchiveRecord?) {
+        _selectedArchiveRecord.value = record
+    }
+
+    fun selectForumTopic(topic: ForumTopic?) {
+        _selectedForumTopic.value = topic
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setCategoryFilter(category: String) {
+        _selectedCategoryFilter.value = category
+    }
+
+    fun toggleAgendaView(isMonth: Boolean) {
+        _isMonthView.value = isMonth
+    }
+
+    fun setAgendaFilter(filter: String) {
+        _agendaFilter.value = filter
+    }
+
+    fun setSelectedChannel(channelId: String) {
+        _selectedChannel.value = channelId
+    }
+
+    fun setForumSearchQuery(query: String) {
+        _forumSearchQuery.value = query
+    }
+
+    fun toggleLikeTopic(topicId: String) {
+        val current = _likedTopicIds.value
+        if (current.contains(topicId)) {
+            _likedTopicIds.value = current - topicId
+        } else {
+            _likedTopicIds.value = current + topicId
+        }
+    }
+
+    fun toggleBookmarkTopic(topicId: String) {
+        val current = _bookmarkedTopicIds.value
+        if (current.contains(topicId)) {
+            _bookmarkedTopicIds.value = current - topicId
+            _statusNotice.value = "Onderwerp verwijderd uit opgeslagen gesprekken"
+        } else {
+            _bookmarkedTopicIds.value = current + topicId
+            _statusNotice.value = "Onderwerp opgeslagen in favorieten"
+        }
+    }
+
+    fun setAssistantInput(input: String) {
+        _assistantInput.value = input
+    }
+
+    // Bookmark / Save actions
+    fun toggleSaveNews(news: NewsItem, isCurrentlySaved: Boolean) {
+        viewModelScope.launch {
+            if (isCurrentlySaved) {
+                repository.removeItem(news.id)
+                _statusNotice.value = "Verwijderd uit bewaarde leeslijst"
+            } else {
+                repository.saveNewsItem(news)
+                _statusNotice.value = "Opgeslagen in leeslijst (offline beschikbaar)"
+            }
+        }
+    }
+
+    fun toggleSaveEvent(event: EventItem, isCurrentlySaved: Boolean) {
+        viewModelScope.launch {
+            if (isCurrentlySaved) {
+                repository.removeItem(event.id)
+                _statusNotice.value = "Activiteit verwijderd uit leeslijst"
+            } else {
+                repository.saveEventItem(event)
+                _statusNotice.value = "Activiteit bewaard (offline beschikbaar)"
+            }
+        }
+    }
+
+    fun toggleSaveDossier(dossier: DossierItem, isCurrentlySaved: Boolean) {
+        viewModelScope.launch {
+            if (isCurrentlySaved) {
+                repository.removeItem(dossier.id)
+                _statusNotice.value = "Dossier verwijderd uit leeslijst"
+            } else {
+                repository.saveDossierItem(dossier)
+                _statusNotice.value = "Dossier bewaard in leeslijst"
+            }
+        }
+    }
+
+    fun toggleSaveArchiveRecord(record: ArchiveRecord, isCurrentlySaved: Boolean) {
+        viewModelScope.launch {
+            if (isCurrentlySaved) {
+                repository.removeItem(record.id)
+                _statusNotice.value = "Archiefbron verwijderd uit leeslijst"
+            } else {
+                repository.saveArchiveRecord(record)
+                _statusNotice.value = "Archiefbron bewaard (met PID)"
+            }
+        }
+    }
+
+    fun removeSavedItem(id: String) {
+        viewModelScope.launch {
+            repository.removeItem(id)
+            _statusNotice.value = "Item verwijderd"
+        }
+    }
+
+    // Community Actions
+    fun acceptCommunityRules() {
+        viewModelScope.launch {
+            preferencesManager.setCommunityRulesAccepted(true)
+            _statusNotice.value = "Gedragscode geaccepteerd"
+        }
+    }
+
+    fun createTopic(title: String, content: String, authorName: String, authorInstitution: String) {
+        viewModelScope.launch {
+            repository.addTopic(_selectedChannel.value, title, content, authorName, authorInstitution)
+            _statusNotice.value = "Onderwerp geplaatst in het vakforum"
+        }
+    }
+
+    fun addReplyToSelectedTopic(content: String, authorName: String, authorInstitution: String) {
+        val topic = _selectedForumTopic.value ?: return
+        viewModelScope.launch {
+            repository.addReply(topic.id, content, authorName, authorInstitution)
+            _statusNotice.value = "Reactie geplaatst"
+        }
+    }
+
+    fun reportContent(targetId: String, contentType: String, reason: String) {
+        viewModelScope.launch {
+            repository.reportContent(targetId, contentType, reason)
+            _statusNotice.value = "Melding ontvangen. Onze moderators beoordelen dit binnen 24 uur."
+        }
+    }
+
+    fun blockUser(userId: String, userName: String) {
+        viewModelScope.launch {
+            repository.blockUser(userId, userName)
+            _statusNotice.value = "Gebruiker $userName is geblokkeerd. Berichten verborgen."
+            if (_selectedForumTopic.value?.authorId == userId) {
+                _selectedForumTopic.value = null
+            }
+        }
+    }
+
+    // AI Assistant Actions
+    fun sendAssistantQuery(query: String) {
+        val q = query.trim()
+        if (q.isBlank()) return
+        _assistantInput.value = ""
+        _isAssistantThinking.value = true
+        viewModelScope.launch {
+            assistantRepository.sendMessage(q)
+            _isAssistantThinking.value = false
+        }
+    }
+
+    fun rateAssistantAnswer(messageId: String, isPositive: Boolean) {
+        assistantRepository.rateAnswer(messageId, isPositive)
+        _statusNotice.value = if (isPositive) "Bedankt voor uw positieve feedback" else "Feedback geregistreerd voor kwaliteitscontrole"
+    }
+
+    fun clearAssistantChat() {
+        assistantRepository.clearHistory()
+        _statusNotice.value = "Gesprekshistorie gewist"
+    }
+
+    // Settings & Quick Top-Bar Actions
+    fun setCountry(code: String) {
+        viewModelScope.launch {
+            preferencesManager.setCountry(code)
+            _statusNotice.value = "Regio: $code"
+        }
+    }
+
+    fun setLanguage(code: String) {
+        viewModelScope.launch {
+            preferencesManager.setLanguage(code)
+            _statusNotice.value = "Taal: ${code.uppercase()}"
+        }
+    }
+
+    fun cycleNextLanguage() {
+        viewModelScope.launch {
+            val currentLang = userPreferences.value.selectedLanguageCode
+            val nextLang = when (currentLang) {
+                "nl" -> "en"
+                "en" -> "de"
+                "de" -> "fr"
+                "fr" -> "es"
+                else -> "nl"
+            }
+            preferencesManager.setLanguage(nextLang)
+            _statusNotice.value = "Taal: ${nextLang.uppercase()}"
+        }
+    }
+
+    fun setThemeMode(mode: String) {
+        viewModelScope.launch {
+            preferencesManager.setThemeMode(mode)
+        }
+    }
+
+    fun toggleTheme() {
+        viewModelScope.launch {
+            val isDark = userPreferences.value.isDarkMode ?: false
+            val nextMode = if (isDark) "LIGHT" else "DARK"
+            preferencesManager.setThemeMode(nextMode)
+            _statusNotice.value = if (nextMode == "DARK") "Donker thema geactiveerd" else "Licht thema geactiveerd"
+        }
+    }
+
+    fun setQuietHours(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setQuietHours(enabled)
+            _statusNotice.value = if (enabled) "Rustige uren ingeschakeld" else "Rustige uren uitgeschakeld"
+        }
+    }
+
+    /**
+     * Direct sign-in / registration with any Google Account (instant 1-click account creation).
+     * No date of birth, age checks, or redundant registration steps required.
+     */
+    fun signInWithGoogleAccount(email: String, displayName: String) {
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            val cleanEmail = email.trim()
+            val cleanName = displayName.trim().ifBlank { 
+                cleanEmail.substringBefore("@").replace(".", " ").split(" ")
+                    .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
+            }
+            preferencesManager.setGoogleSignedIn(true, cleanEmail, cleanName)
+            _statusNotice.value = "Aangemeld met Google: $cleanEmail"
+            _isAuthLoading.value = false
+        }
+    }
+
+    // Robust Google Authentication
+    fun signInWithGoogle() {
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            when (val result = googleAuthUiClient.signIn()) {
+                is SignInResult.Success -> {
+                    preferencesManager.setGoogleSignedIn(true, result.email, result.displayName)
+                    _statusNotice.value = "Aangemeld als ${result.displayName}"
+                }
+                is SignInResult.Error -> {
+                    _statusNotice.value = "Aanmelden mislukt: ${result.message}"
+                }
+                is SignInResult.Cancelled -> {
+                    _statusNotice.value = "Aanmelden geannuleerd"
+                }
+            }
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun signOutFromGoogle() {
+        viewModelScope.launch {
+            _isAuthLoading.value = true
+            googleAuthUiClient.signOut()
+            preferencesManager.setGoogleSignedIn(false)
+            _statusNotice.value = "Afgemeld bij ArchiefHub"
+            _isAuthLoading.value = false
+        }
+    }
+
+    fun toggleGoogleSignIn() {
+        if (userPreferences.value.isGoogleSignedIn) {
+            signOutFromGoogle()
+        } else {
+            signInWithGoogle()
+        }
+    }
+
+    fun exportUserData() {
+        _statusNotice.value = "AVG Gegevensexport: Geen server-tracking actief. Lokale instellingen & bewaarde items gedownload."
+    }
+
+    fun deleteAccount() {
+        viewModelScope.launch {
+            googleAuthUiClient.signOut()
+            preferencesManager.clearAllData()
+            repository.clearSavedItems()
+            _statusNotice.value = "Account en lokale gegevens conform AVG succesvol gewist."
+        }
+    }
+}

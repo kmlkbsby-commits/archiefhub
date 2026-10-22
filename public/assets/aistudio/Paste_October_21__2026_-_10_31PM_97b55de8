@@ -1,0 +1,315 @@
+# ArchiefHub — Projectplan
+
+**Slogan:** *De wereld verandert, de archieven veranderen mee.*  
+**Belofte:** Nieuws, kennis, activiteiten, archiefbronnen en contact met vakgenoten samen op één rustige en betrouwbare plek.
+
+## 1. Samenvatting
+
+ArchiefHub wordt een Android-app voor archiefprofessionals. Nederland is het eerste land; later kan de app naar andere landen uitbreiden. De app brengt betrouwbaar vaknieuws, themadossiers, activiteiten, archiefcollecties en een forum samen. De AI-assistent helpt bij onderzoek en vakvragen. Hij toont bronnen en zegt het duidelijk als hij iets niet zeker weet. De assistent vervangt geen archiefcatalogus of deskundige.
+
+ArchiefHub mag niet zomaar teksten en afbeeldingen van websites kopiëren. Nieuws en activiteiten moeten uit toegestane bronnen komen en waar nodig door een redacteur worden gecontroleerd. Elk bericht toont de bron en een link naar de oorspronkelijke pagina. Begin met een goede Nederlandse basis en breid daarna stap voor stap uit.
+
+## 2. Voor wie is de app?
+
+- **Archiefmedewerkers en informatiebeheerders:** nieuws over regels, standaarden, digitaal bewaren en hun vak.
+- **Onderzoekers en studenten:** zoeken naar collecties, bronnen, cursussen en activiteiten.
+- **Archiefinstellingen en vakorganisaties:** hun kennis en activiteiten delen.
+- **Internationale vakgenoten:** nieuws en gesprekken uit verschillende landen volgen.
+
+Gebruikers willen snel nieuws bekijken, interessante informatie bewaren, betrouwbare bronnen vinden en de app ook met een slechte internetverbinding gebruiken.
+
+## 3. Belangrijke uitgangspunten
+
+1. **Toon de bron:** toon bij nieuws, activiteiten, archiefresultaten en AI-antwoorden de bron en datum. Toon ook de gebruiksrechten als die bekend zijn.
+2. **Begin in Nederland:** maak landen, talen en bronnen instelbaar. Zet landgebonden gegevens niet vast in de app-code.
+3. **Geef de gebruiker controle:** laat gebruikers taal, land, meldingen, vertalingen en AI zelf instellen.
+4. **Maak de app toegankelijk:** gebruik goed leesbare tekst, voldoende contrast, schermlezerondersteuning en eenvoudige bediening.
+5. **Werk ook offline:** toon bewaarde informatie als er geen verbinding is en laat zien wanneer informatie voor het laatst is bijgewerkt.
+6. **Houd mensen betrokken:** redacteuren controleren publicaties en moderators behandelen meldingen.
+7. **Bouw in stappen:** maak eerst de belangrijkste functies betrouwbaar. Voeg daarna meer functies toe.
+
+## 4. Indeling van de app
+
+De app heeft vijf hoofdonderdelen:
+
+1. **Home** — de selectie van de dag, land en tijd van de laatste update.
+2. **Ontdekken** — nieuws, themadossiers, archiefcollecties, zoeken en filters.
+3. **Agenda** — activiteiten in een lijst of kalender, met filters en favorieten.
+4. **Community** — internationale en landelijke forums, zoeken, bewaren en melden.
+5. **Profiel** — land, taal, uiterlijk, meldingen, leeslijst, privacy en hulp.
+
+De Archief-assistent is vanaf alle onderdelen te openen. De gebruiker kiest zelf of informatie van een pagina met de assistent wordt gedeeld. Een kalender met dagen waarop iemand de app heeft geopend is optioneel. Bewaar deze gebruiksgeschiedenis niet onnodig op een server.
+
+## 5. Functies en volgorde
+
+### Eerste versie (MVP)
+
+- **Vaknieuws:** dagelijks maximaal drie Nederlandse en drie internationale berichten, geselecteerd door een redacteur. Toon titel, korte samenvatting, bron, datum, land, categorie en link. Open de oorspronkelijke website in de app alleen als dat is toegestaan; anders in een Custom Tab of browser. Kopieer geen volledige artikelen zonder toestemming.
+- **Themadossiers:** AI en archieven, digitaal bewaren, OCR/HTR, metadata, toegang, privacy, duurzaamheid en standaarden. Toon auteur, deskundige controle en bronnen.
+- **Agenda:** seminars, congressen, cursussen en webinars. Toon organisator, datum en tijd, tijdzone, locatie of online-status, taal, prijs indien bekend, uiterste inschrijfdatum en bron. Gebruikers kunnen een activiteit bewaren of aan hun eigen agenda toevoegen.
+- **Zoeken:** zoek in nieuws, dossiers, activiteiten en aangesloten catalogi. Toon de instelling en blijvende link bij elk archiefresultaat. De app vervangt de oorspronkelijke catalogus niet.
+- **Leeslijst:** bewaar nieuws, activiteiten en dossiers. Bewaarde informatie blijft waar mogelijk offline beschikbaar. De leeslijst werkt ook zonder account.
+- **Community:** internationale en landelijke kanalen, onderwerpen en reacties. Gebruikers kunnen zoeken, bewaren, berichten melden en andere gebruikers blokkeren. Voor het eerste bericht accepteren zij de communityregels. Privéberichten zijn niet beschikbaar in de eerste versie.
+- **Account:** aanmelden met Google is optioneel. Nieuws lezen, zoeken en activiteiten bekijken kan zonder account. Plan ook het verwijderen van accounts en het afhandelen van verzoeken om gebruikersgegevens.
+- **Talen:** Nederlands is de standaardtaal. Engels is in de eerste versie volledig beschikbaar. Maak de app klaar voor Duits, Frans en Spaans. Toon vertalingen apart van de brontekst en vermeld wanneer een vertaling automatisch is gemaakt.
+- **Uiterlijk en toegankelijkheid:** licht, donker of volgens de systeeminstelling; schaalbare tekst, TalkBack, goed contrast en ruime knoppen.
+- **Redactiebeheer:** een beveiligde beheeromgeving voor nieuws en activiteiten met de stappen concept, controle en publicatie. Redacteuren kunnen bron, taal, land, rechten en publicatiedatum vastleggen. Nieuwe inhoud mag niet voor elke wijziging een nieuwe appversie vereisen.
+
+### Later toevoegen
+
+- Aansluiting op Europeana, nationale en lokale catalogi, open API’s en OAI-PMH, na controle van toestemming en voorwaarden.
+- IIIF-ondersteuning als een instelling die aanbiedt. Toon de rechten bij afbeeldingen en documenten.
+- Nieuwsbrieven en meldingen over gekozen onderwerpen, landen en frequentie.
+- Profielen voor instellingen en gecontroleerde experts.
+- Een formulier waarmee organisaties activiteiten kunnen aanmelden. Een redacteur controleert deze eerst.
+- Notities bij bewaarde links en gegevens meenemen of exporteren als de voorwaarden dit toelaten.
+- Een tablet- of webversie als gebruikers daar behoefte aan hebben.
+
+## 6. Voorbeelden van dagelijks gebruik
+
+- Bij de eerste start kiest de gebruiker een taal en land. Een account is niet verplicht. Vraag pas om toestemming voor meldingen nadat de app uitlegt waarom.
+- De startpagina toont eerst bewaarde gegevens en daarna nieuwe informatie. De gebruiker ziet wanneer de inhoud is bijgewerkt.
+- Elk nieuwsbericht toont de bron, datum, land, samenvatting en leeslink. De redactie houdt bij hoe de samenvatting is gemaakt.
+- Bij een activiteit kan de gebruiker de details bekijken, deze bewaren of aan de eigen agenda toevoegen.
+- Voor het plaatsen van een forumbericht accepteert de gebruiker de regels. Elk bericht heeft een duidelijke meldknop. Moderators kunnen meldingen behandelen en hun acties vastleggen.
+- De AI-assistent toont links naar bronnen. Als hij geen betrouwbare bron vindt, zegt hij dat. Bij regels en wetgeving verwijst hij naar de actuele officiële informatie.
+
+## 7. Technische aanpak
+
+### Android-app
+
+- Bouw met Kotlin en Jetpack Compose, met één Activity en Material 3.
+- Gebruik aparte lagen voor schermen, bedrijfslogica waar nodig en gegevens. Gebruik ViewModels, StateFlow, coroutines en repositories.
+- Schermen mogen databases en netwerkdiensten niet rechtstreeks aanroepen.
+- Gebruik Room voor lokale inhoud en de leeslijst. Gebruik DataStore voor instellingen. Laat bewaarde inhoud ook zonder internet werken.
+- Kies Hilt of eenvoudige dependency injection op basis van de grootte van het project.
+- Gebruik ondersteunde bibliotheken voor netwerk, navigatie en afbeeldingen.
+- Maak de app klaar voor meerdere landen, talen en bronnen. Zet geheime sleutels nooit in de Android-app.
+
+### Server en redactie
+
+Voor accounts, forums, inhoud en moderatie is een beveiligde server/API nodig. Gebruik bestaande infrastructuur als die beschikbaar is. Anders kiest het team een beheerbare server en database en legt die keuze uit.
+
+- Houd accounts, land- en taalinstellingen, inhoud, activiteiten, forums, moderatie en AI-toegang als aparte onderdelen.
+- Haal nieuws en activiteiten alleen op via toegestane RSS-feeds, API’s of afspraken met partners. Gebruik automatisch kopiëren van websites (scraping) niet als standaardoplossing.
+- Bewaar bij inhoud minimaal de bronnaam en link, publicatiedatum, ophaal- of controledatum, land, taal, gebruiksrechten, publicatiestatus en de manier waarop de samenvatting is gemaakt.
+- Geef beheerders alleen de rechten die zij nodig hebben. Leg moderatieacties vast en maak afspraken over back-ups en het verwijderen van gegevens.
+- Als pushmeldingen worden gebruikt, leg dan uit welke gegevens daarvoor nodig zijn en geef gebruikers een manier om meldingen uit te zetten.
+
+Kies de backend pas nadat team, hosting, kosten, gegevenslocatie en beheer zijn bekeken. De ontwikkelversie moet werken met voorbeeldgegevens en zonder echte API-sleutels.
+
+### Belangrijke gegevens
+
+De app kan gegevens gebruiken voor gebruikers, voorkeuren, landen, nieuws, bronnen, activiteiten, onderwerpen, berichten, reacties, meldingen, moderatieacties, favorieten, vertalingen en AI-bronnen. Elk inhoudsitem heeft een vaste ID, land, taal, datum en bron. Bewaar bij gebruikersberichten ook de status en meldingen. Bewaar van AI-gesprekken niet meer dan nodig.
+
+## 8. Betrouwbare AI-assistent
+
+- Bewaar de AI-sleutel op de server, nooit in de Android-app.
+- De assistent helpt met archiefwetenschap, digitaal bewaren, metadata, OCR en vakbronnen. Hij geeft geen definitief juridisch advies en bevestigt niet dat een archiefstuk echt of volledig is.
+- Gebruik alleen bronnen die mogen worden gebruikt en waarvan de herkomst bekend is. Toon bij elk antwoord welke bron bij welke informatie hoort.
+- Als een antwoord onzeker is of een bron ontbreekt, zeg dat duidelijk. Verzin geen documenten, wetten, organisaties, datums of links.
+- Vraag in de eerste versie niet om privé- of persoonlijke archiefstukken te uploaden.
+- Maak duidelijk of en hoe gesprekken worden bewaard. Gebruik gesprekken niet standaard om een AI-model te trainen.
+- Laat gebruikers een antwoord beoordelen of melden.
+
+## 9. Privacy, veiligheid, rechten en moderatie
+
+- Ontwerp volgens de AVG: verzamel zo weinig mogelijk gegevens, leg uit waarom gegevens nodig zijn en hoe lang ze worden bewaard. Laat privacy- en juridische afspraken vóór publicatie controleren.
+- Maak het privacybeleid en de gebruiksvoorwaarden makkelijk vindbaar in de app en in de Play Store. Zorg dat gebruikers een account kunnen verwijderen en een verzoek over hun gegevens kunnen doen.
+- Beveilig netwerkverkeer, tokens en servertoegang. Controleer invoer, beperk misbruik en zet geen persoonlijke gegevens in logbestanden.
+- Voeg zo weinig mogelijk reclame- en analysehulpmiddelen toe. Leg analyse uit en geef gebruikers passende keuzes.
+- Noteer rechten en bronvermelding voor nieuws, afbeeldingen, catalogusgegevens en activiteiten. Als rechten onduidelijk zijn, gebruik dan alleen een korte eigen samenvatting met een link en vraag zo nodig toestemming.
+- Een forum heeft duidelijke regels, acceptatie vóór het plaatsen, meld- en blokkeerfuncties, een moderatiepaneel, een bezwaarproces en maatregelen tegen spam en misbruik nodig. Open het forum pas als er mensen zijn om meldingen te behandelen.
+- Toon altijd de datum en bron. Leg belangrijke correcties uit.
+
+## 10. Ontwerp
+
+- Gebruik een rustige krant- of tijdschriftstijl met donkerblauw, neutrale kleuren, ruimte en duidelijke koppen.
+- Maak titel, samenvatting en bron makkelijk van elkaar te onderscheiden.
+- Toon bron, land, datum en bewaaractie op elke kaart.
+- Gebruik dezelfde navigatie en herkenbare laad-, fout-, lege en offline schermen.
+- Vul de top drie niet met verzonnen berichten als er geen inhoud is.
+- Controleer vóór publicatie of de naam ArchiefHub en het logo gebruikt mogen worden.
+
+## 11. Planning
+
+| Fase | Schatting | Resultaat | Klaar wanneer |
+|---|---:|---|---|
+| 0. Onderzoek | 1–2 weken | Gesprekken met 8–12 archiefprofessionals, Nederlandse bronnen- en rechtenlijst, MVP-keuzes en toegankelijk prototype | Gebruikers begrijpen de belangrijkste stappen; voorwaarden zijn gecontroleerd voor minstens drie nieuwsbronnen en twee agenda-bronnen |
+| 1. Basis | 2 weken | Compose-app, ontwerp, navigatie, talen, offline opslag en voorbeeld-API | Hoofdstromen werken op een toestel of emulator; lege en foutschermen zijn aanwezig |
+| 2. Nieuws en agenda | 2–3 weken | Redactiebeheer, nieuws, dossiers, activiteiten, zoeken en leeslijst | Inhoud kan met bron, datum en rechten worden gepubliceerd; bewaarde inhoud opent offline |
+| 3. Account en community | 2–4 weken | Optioneel account, forum, melden, blokkeren, moderatie en privacy | Regels worden geaccepteerd en moderatie werkt vóór openbare publicatie |
+| 4. AI en catalogus | 2–4 weken | AI met bronnen, eerste toegestane catalogusaansluiting en vertaling | AI toont bronnen en geeft onzekerheid aan; catalogusresultaten linken terug naar de instelling |
+| 5. Pilot en publicatie | 2–3 weken | Gesloten test met 15–30 personen, verbeteringen, Play Store-materiaal en privacycontrole | Kritieke fouten zijn opgelost; ondersteuning en moderatie zijn geregeld |
+
+**Tijd:** de oorspronkelijke planning van negen weken kan passen bij een eenvoudig prototype voor nieuws, agenda en basiscommunity. Voor een betrouwbare openbare app met server, rechten, internationale bronnen, AI, moderatie en publicatie is ongeveer 10–16 weken of langer realistischer. Dit hangt af van het team en de bestaande infrastructuur. De dagelijkse redactie en moderatie moeten ook na de technische oplevering geregeld zijn.
+
+## 12. Hoe meten we succes?
+
+- Actieve vakgebruikers per week en hoeveel gebruikers na vier en acht weken terugkomen.
+- Hoe vaak gebruikers nieuws en activiteiten openen, bewaren en naar de oorspronkelijke bron gaan.
+- Hoe vaak zoeken leidt naar een catalogus of betrouwbare bron.
+- Hoe vaak activiteiten worden bewaard of aan een agenda worden toegevoegd; hoe vaak informatie verouderd is.
+- Hoe vaak bronnen en rechten zijn ingevuld; hoeveel links stuk zijn.
+- Hoe vaak AI-antwoorden bronnen tonen, hoe gebruikers ze beoordelen en hoe snel meldingen worden behandeld.
+- Hoe snel moderators meldingen bekijken en of dezelfde gebruiker opnieuw regels overtreedt.
+- Toegankelijkheidsproblemen, crashes en laadtijd.
+- Verzamel zo weinig mogelijk gegevens en vraag geen onnodige toestemmingen.
+
+## 13. Risico’s en oplossingen
+
+| Risico | Oplossing |
+|---|---|
+| Onduidelijke rechten voor nieuws of catalogusgegevens | Houd een bronnen- en rechtenlijst bij; gebruik toegestane feeds/API’s; toon korte eigen samenvattingen met bronlink |
+| Activiteiten zijn niet meer actueel | Toon de datum van de laatste controle; laat een redacteur controleren; verberg verlopen activiteiten standaard |
+| Te veel moderatiewerk | Begin met een beperkte pilot; wijs moderators aan; open geen publiek forum zonder moderatiecapaciteit |
+| AI geeft onjuiste informatie of verzonnen bronnen | Gebruik gecontroleerde bronnen; toon bronverwijzingen; laat de AI zeggen wanneer hij iets niet weet |
+| Regels verschillen per land | Gebruik landinstellingen en lokale redacteuren; verwijs voor wetgeving naar officiële bronnen |
+| Te veel functies tegelijk | Houd de MVP klein en voeg functies toe op basis van gebruikerstests |
+| Onnodige persoonlijke gegevens | Laat lezen zonder account toe; bewaar favorieten lokaal; stel een korte bewaartermijn in |
+
+## 14. Bronnen voor verder onderzoek
+
+- [KVAN — Nederlandse archiefprofessionals, leren en activiteiten](https://www.kvan.nl/)
+- [Nationaal Archief — Expertisecentrum en KIA](https://www.nationaalarchief.nl/archiveren/expertisecentrum)
+- [Europeana Search API](https://europeana.atlassian.net/wiki/spaces/EF/pages/2385739812/Search)
+- [Open Archives API](https://www.openarchieven.nl/api/docs/?lang=en) en [OAI-PMH](https://www.openarchives.org/pmh/)
+- [IIIF API-standaarden](https://iiif.io/api/)
+- [Android-architectuur](https://developer.android.com/topic/architecture/recommendations)
+- [Toegankelijkheid in Jetpack Compose](https://developer.android.com/develop/ui/compose/accessibility/semantics)
+- [Android-beveiliging](https://developer.android.com/privacy-and-security/security-best-practices) en [beveiligingschecklist](https://developer.android.com/privacy-and-security/security-tips)
+- [Google Play-beleid voor gebruikersinhoud](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en)
+- [Google Play-beleid voor AI-inhoud](https://support.google.com/googleplay/android-developer/answer/14094294?hl=en-GB)
+- [AVG/GDPR — Verordening (EU) 2016/679](https://eur-lex.europa.eu/eli/reg/2016/679/oj)
+
+Deze bronnen zijn een startpunt. Controleer vóór publicatie opnieuw de voorwaarden voor API’s, rechten, privacy en wetgeving.
+
+---
+
+# Professional implementation prompt for a coding assistant
+
+Copy the prompt below as one instruction for the developer or coding agent. Fill in bracketed details only when they are known. If a detail is unknown, make a safe, reversible choice and document it.
+
+```text
+ROLE AND OBJECTIVE
+Act as a senior Android product engineer, mobile architect, and product designer. Build ArchiefHub, a production-quality Android app for archive professionals. The Netherlands is the first target market, but the product must support international expansion through configurable countries, languages, and content sources. The app brings trustworthy professional news, events, archive discovery, expert resources, and a moderated professional community into one calm, accessible workspace.
+
+WORKING RULES
+1. First inspect the existing repository, README, AGENTS.md files, project structure, and current working tree. Preserve working code and follow repository instructions. Do not rewrite the project without a clear reason.
+2. Implement the product in small, buildable increments. Do not stop after writing a plan or mockup. Deliver working source code, configuration, sample data, documentation, and run instructions.
+3. Do not invent a brand asset, server, secret, content partnership, or API key that the owner has not provided. Never commit secrets. If external services are unavailable, provide clear interfaces and deterministic mock repositories so the app still works; document how production services can be connected.
+4. Do not scrape websites by default. Do not copy full copyrighted articles or images without permission. Use permitted RSS feeds, APIs, or partner sources, and preserve attribution and links to original sources.
+5. Do not claim legal compliance. Create a pre-launch checklist for GDPR/AVG, Google Play policies, brand clearance, and content rights, and identify items that require owner or legal review.
+6. At the end, run the checks appropriate for the repository, including at least a build and any existing lint or tests. Report failures clearly with their cause and impact; never hide them.
+
+TECHNOLOGY AND ARCHITECTURE
+- Use Kotlin and Jetpack Compose, a single Activity, Material 3, and adaptive layouts.
+- Follow current official Android architecture guidance: UI -> ViewModel/state holder -> repository/data source. Use unidirectional data flow, StateFlow, coroutines, and lifecycle-aware state collection.
+- UI code must not call the database or backend SDK directly. Use repository interfaces and domain/data models.
+- Use Room for local cache and saved reading items; use DataStore for simple preferences. Support offline reading of cached content.
+- Choose Hilt or constructor injection based on actual project size. Avoid unnecessary dependencies.
+- Use maintained, compatible libraries for networking, navigation, images, and safe web-link opening. Select versions compatible with the existing toolchain.
+- Keep countries, languages, themes, and content sources configurable rather than hard-coded into screens.
+- Never embed API keys or secrets in the Android app. Route AI requests through a server-side gateway interface.
+
+MVP PRODUCT SCOPE
+
+A. Onboarding and profile
+- Dutch is the default language; English must also be fully supported in the first release. Structure resources so German, French, and Spanish can be added.
+- Default country: Netherlands. Allow more countries to be configured.
+- Support light, dark, and system themes.
+- News, events, search, and saved items must work without an account.
+- Google sign-in is optional and isolated behind an auth layer. Use Credential Manager or the current suitable Google identity flow. If service configuration is unavailable, provide a buildable mock sign-in and document production setup.
+- Let users opt into notifications. Explain the value before requesting permission. Support notification controls and quiet hours.
+
+B. Home and news
+- Create a calm, readable editorial/newspaper-style home screen.
+- Show up to three editor-selected Dutch stories and three international developments per day. Clearly label fixture content as demo content when no real source service is connected.
+- Each card includes title, original short summary, source name and URL, publication date, country/language, category, save action, and read action.
+- News details must show attribution, date, source, and rights information. If embedding the original website is not permitted, open it in a Custom Tab or external browser. Never copy the full page without permission.
+- Provide an editorial “Topic of the day” area for AI and archives, digital preservation, OCR/HTR, metadata, access/privacy, sustainability, and standards.
+- Include loading, empty, offline, and error/retry states. Never invent filler content.
+
+C. Discovery and search
+- Search news, expert resources, events, and sample archive records.
+- Support country, language, category, and date filters, with clear query and empty-result states.
+- Define a provider/connector interface for archive catalogs. Connect a real provider only when its API terms, rights, and key requirements are satisfied; otherwise use clearly labeled mock records.
+- Show the provider institution, stable record URL, collection/metadata summary, and rights field for every archive record. The app must not imply that it replaces the institution’s catalog.
+- Keep clean extension points for Europeana Search API, permitted Dutch catalogs, OAI-PMH, and IIIF. Document expected API and rights constraints.
+
+D. Events calendar
+- Provide list and month views, with filters for seminars, conferences, courses, and webinars.
+- Event cards/details must include title, organizer, start/end date and time, time zone, venue or online status, language, price if known, registration deadline, source URL, last-verified date, and save action.
+- Add events to the device calendar through an appropriate Android intent/API. Do not request unnecessary calendar permissions.
+- Separate past events or hide them by default.
+- Do not make app-open-day tracking a core feature. If included, make it optional, local-only, and easy to disable; never send sensitive usage history to the backend.
+
+E. Professional community forum
+- Provide International and country-specific channels, with the Netherlands as the first national channel.
+- Include topic lists/details, replies, search, save, and create topic/reply flows.
+- Require users to accept community rules/terms before creating user-generated content.
+- Provide clearly labeled “Report content” on every post and “Block user” on profiles. Hide content from blocked users.
+- Model moderation boundaries for report queue, reason, status, moderator action, and audit timestamp. Enforce moderator authorization on the server.
+- Do not implement direct messages in the MVP. Do not enable public posting against a production backend without moderation capacity.
+- In mock mode, make report/block behavior work locally and clearly label the experience as demo-only.
+
+F. AI archive assistant
+- Label responses as AI-assisted and remind users to check cited sources. Include an easy-to-find feedback/report action.
+- Provide a question-and-answer interface. Do not persist chat history by default; allow the user to clear it.
+- In production, route requests through a server gateway. Do not send API keys, unnecessary personal data, or private archive documents to third parties.
+- Help with archival science, digital preservation, OCR/HTR, metadata, and professional sources. Do not present answers as definitive legal advice or verification of an original archival record.
+- Each answer must display clickable citations with title, institution, date, and URL. If no reliable source is available, say so. Never fabricate documents, laws, dates, institutions, or links.
+- Define an interface for retrieval/grounding. If no real index/service is configured, clearly identify mock citations as demo fixtures and do not imply that they are authoritative.
+- Let users rate answers and report harmful or inappropriate output.
+
+G. Settings, privacy, and support
+- Provide language, country, theme, notification, and content preference settings.
+- Include privacy policy, terms of use, community rules, sources, help, and support screens.
+- If accounts are enabled, provide a real or clearly pending flow for sign-out, account deletion, and user-data requests. Never show false success for an unimplemented operation.
+- Minimize data collection. Saved items may remain local for users without accounts. Make data preferences understandable.
+
+DESIGN AND ACCESSIBILITY
+- Use a calm editorial visual system: navy and neutral colors, generous spacing, strong typography, restrained motion, and no unnecessary gradients.
+- Provide clear screen titles, primary actions, and back navigation. Adapt to phones and larger screens.
+- Support adequate touch targets, contrast, system font scaling, rotation, and TalkBack.
+- Add meaningful Compose semantics/content descriptions to actionable icons; hide decorative icons from screen readers.
+- Do not use color as the only way to convey status. Keep keyboard/switch navigation and focus order understandable.
+- Make loading, empty, offline, error, and retry behavior consistent across data screens.
+
+DATA AND SECURITY
+- Define appropriate models such as ContentItem, Source, Event, ArchiveRecord, Topic, Post, Comment, Report, ModerationAction, Bookmark, UserPreferences, Translation, AssistantAnswer, and Citation.
+- Track content source name/URL, publication date, retrieval or verification date, country, language, license/rights, editorial status, and summary method.
+- Validate URLs and user input. Use TLS. Do not log or commit secrets or tokens. Request the fewest permissions possible and return safe error messages.
+- Do not log email addresses, user questions, or private content by default.
+- Document undecided server-side privacy/retention choices in a short ADR or README note. Default to collecting and retaining as little personal data as possible.
+- If there is no production backend, implement clear interfaces and fake/mock implementations, visibly label demo mode, and do not claim production security or completed GDPR compliance.
+
+MINIMUM DELIVERABLES
+1. A clean, buildable Android project.
+2. Working screens for Home, Discovery/Search, News Detail, Topic Detail, Events List/Detail, Forum/Topic/Report/Block, AI Assistant, Profile, and Settings.
+3. Light/dark themes and complete Dutch/English UI strings, with resource structure ready for other languages.
+4. Working demo/mock content with visible source/date/rights labels and understandable offline behavior.
+5. README covering product scope, architecture, setup, running, backend/AI/auth configuration, demo-versus-production behavior, data sources, security/privacy limitations, and pre-launch checklist.
+6. An example local configuration template if needed, but no real secrets.
+7. Documented architecture decisions and explicit limits around content rights, moderation, and AI citations.
+8. Follow the project’s existing test setup. Add or maintain unit/UI coverage for ViewModel/repository states and core navigation/accessibility semantics where appropriate.
+
+ACCEPTANCE CRITERIA
+- The project builds with its current configuration. If it does not, report the exact blocker and error.
+- Main navigation, search, filters, bookmarks, event details, and theme changes work end to end with mock data.
+- Offline use does not crash; it shows cached content or a clear offline state.
+- Content details display source URL, date, and rights information; demo content is visibly labeled.
+- Community rules acceptance, reporting, and blocking are visible and work in mock mode.
+- AI demo responses do not imply verified expert advice; citations are clickable and feedback/reporting is available.
+- TalkBack semantics, system font scaling, and light/dark themes are reviewed.
+- README clearly lists work that still requires a real backend, legal review, Play Store account, content licenses, or credentials.
+
+UNKNOWN OWNER-PROVIDED DETAILS
+- Backend/hosting: unknown. Keep APIs/repositories modular and make mock mode work.
+- Provider agreements/API keys: unknown. Do not scrape without permission or assume real credentials.
+- Brand assets and exact colors/fonts: unknown. Use a temporary, original, accessible theme that can be replaced.
+- Moderation and AI operations owners: unknown. Document the required operational workflow and launch dependency.
+- Launch countries: Netherlands first; make other countries configurable.
+
+Inspect the repository, define a short implementation sequence, and start coding immediately. Make reasonable reversible assumptions instead of stopping for questions that do not block progress. At completion, report the changed files, user-facing flows completed, checks run, known limitations, and remaining work for real backend access, permissions, and store launch.
+```

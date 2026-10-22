@@ -1,0 +1,60 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Center Monogram Group scaled perfectly for 72dp adaptive icon safe zone -->
+    <group
+        android:translateX="54"
+        android:translateY="54"
+        android:scaleX="1.55"
+        android:scaleY="1.55">
+        
+        <!-- Center offset (-24, -24) to pivot around center -->
+        <group
+            android:translateX="-24"
+            android:translateY="-24">
+
+            <!-- Deep Navy Shield / Badge -->
+            <path
+                android:fillColor="#0D2244"
+                android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
+
+            <!-- Heritage Gold Border -->
+            <path
+                android:strokeColor="#E5B23E"
+                android:strokeWidth="1.8"
+                android:fillColor="#00000000"
+                android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
+
+            <!-- Bold Monogram 'A' in Crisp White -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M24,8 L11,38 L17,38 L20,31 L28,31 L31,38 L37,38 L24,8 Z M24,16.5 L26.8,25.5 L21.2,25.5 L24,16.5 Z" />
+
+            <!-- Archival Quill Feather - Primary Golden Vane -->
+            <path
+                android:fillColor="#F6C74E"
+                android:pathData="M39,7 C34,11 29,18 26,26 C28.5,23 33,20 37,16 C38.5,14.5 39.5,11 39,7 Z" />
+
+            <!-- Archival Quill Feather - Secondary Accent Vane -->
+            <path
+                android:fillColor="#D8A52C"
+                android:pathData="M34,12 C30,17 26.5,23 24.5,30 C26,27 29,24 33,20 C34,16 34.5,13.5 34,12 Z" />
+
+            <!-- Quill Spine & Nib -->
+            <path
+                android:strokeColor="#F6C74E"
+                android:strokeWidth="2.2"
+                android:strokeLineCap="round"
+                android:fillColor="#00000000"
+                android:pathData="M38,8 C33,14 27.5,23 23.5,34" />
+
+            <!-- Sharp Nib Tip -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M23.5,34 L21.5,39 L25.5,37 Z" />
+        </group>
+    </group>
+</vector>

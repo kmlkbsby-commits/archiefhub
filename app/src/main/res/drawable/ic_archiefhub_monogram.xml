@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Deep Archival Navy Background Badge -->
+    <path
+        android:fillColor="#0B1C38"
+        android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
+
+    <!-- Heritage Gold Inset Border -->
+    <path
+        android:strokeColor="#D4AF37"
+        android:strokeWidth="1.5"
+        android:fillColor="#00000000"
+        android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
+
+    <!-- Bold, High-Contrast Monogram 'A' in Solid Crisp White -->
+    <!-- Left diagonal leg, right diagonal leg, crossbar, and solid triangular counter -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,8 L11,38 L17,38 L20,31 L28,31 L31,38 L37,38 L24,8 Z M24,16.5 L26.8,25.5 L21.2,25.5 L24,16.5 Z" />
+
+    <!-- Archival Quill Feather - Upper Spine & Rich Gold Feather Vane -->
+    <path
+        android:fillColor="#F4C44E"
+        android:pathData="M39,7 C34,11 29,18 26,26 C28.5,23 33,20 37,16 C38.5,14.5 39.5,11 39,7 Z" />
+
+    <!-- Archival Quill Feather - Secondary Accent Vane -->
+    <path
+        android:fillColor="#D4AF37"
+        android:pathData="M34,12 C30,17 26.5,23 24.5,30 C26,27 29,24 33,20 C34,16 34.5,13.5 34,12 Z" />
+
+    <!-- Quill Shaft & Pen Nib Touching Baseline in Pure White and Gold -->
+    <path
+        android:strokeColor="#F4C44E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M38,8 C33,14 27.5,23 23.5,34" />
+
+    <!-- Sharp Nib Tip at the Archive Document Baseline -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M23.5,34 L21.5,39 L25.5,37 Z" />
+</vector>

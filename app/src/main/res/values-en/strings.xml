@@ -1,0 +1,88 @@
+<resources>
+    <string name="app_name">ArchiefHub</string>
+    <string name="app_slogan">The world changes, archives evolve alongside.</string>
+    <string name="app_promise">News, knowledge, events, archival sources, and professional peer exchange in one calm and reliable space.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Frontpage</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_agenda">Events</string>
+    <string name="nav_community">Community</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_assistant">Archive Assistant</string>
+
+    <!-- General -->
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="remove">Remove</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="close">Close</string>
+    <string name="open_source">View at source</string>
+    <string name="source_label">Source: %s</string>
+    <string name="rights_label">Rights: %s</string>
+    <string name="verified_on">Verified: %s</string>
+    <string name="offline_badge">Offline mode — saved content available</string>
+    <string name="last_updated">Last updated: %s</string>
+    <string name="demo_content_notice">Editorial sample selection (verified sources)</string>
+
+    <!-- Home -->
+    <string name="home_curated_title">Selection of the Day</string>
+    <string name="home_curated_subtitle">Daily editorially selected professional news</string>
+    <string name="home_topic_title">Topic of the Day</string>
+    <string name="home_search_hint">Search in news, dossiers and archival sources…</string>
+
+    <!-- Discover -->
+    <string name="discover_title">Discover &amp; Search</string>
+    <string name="tab_news">News</string>
+    <string name="tab_dossiers">Dossiers</string>
+    <string name="tab_catalogs">Archive Sources</string>
+    <string name="catalog_disclaimer">This app does not replace original institutional archive catalogs. All records link directly to the holding institution.</string>
+    <string name="persistent_link">Persistent Identifier (PID)</string>
+
+    <!-- Agenda -->
+    <string name="agenda_title">Professional Calendar</string>
+    <string name="view_list">List</string>
+    <string name="view_month">Month</string>
+    <string name="add_to_calendar">Add to calendar</string>
+    <string name="filter_all">All</string>
+    <string name="filter_seminars">Seminars</string>
+    <string name="filter_conferences">Conferences</string>
+    <string name="filter_courses">Courses</string>
+    <string name="filter_webinars">Webinars</string>
+
+    <!-- Community -->
+    <string name="community_title">Professional Forum</string>
+    <string name="new_topic">New Topic</string>
+    <string name="accept_rules_title">ArchiefHub Code of Conduct</string>
+    <string name="accept_rules_body">Welcome to the ArchiefHub professional forum. We maintain respectful, professional discussions on archival science and information governance. Copyright violations, abuse, commercial spam, and sharing private data are prohibited. Do you agree?</string>
+    <string name="accept_rules_btn">I agree</string>
+    <string name="report_content">Report content</string>
+    <string name="block_user">Block user</string>
+    <string name="user_blocked_notice">User blocked. Content from this author is hidden.</string>
+    <string name="report_submitted">Report submitted. Our moderators will review this within 24 hours.</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Archive Assistant</string>
+    <string name="assistant_disclaimer">AI assistant for archival science and standards (OAIS, ISAD(G), Archive Acts). Always verify with official sources. Not legally binding advice.</string>
+    <string name="ask_question_hint">Ask a professional question (e.g., OAIS, Archive Law, HTR)…</string>
+    <string name="clear_chat">Clear conversation</string>
+    <string name="citations_title">Cited sources:</string>
+
+    <!-- Profile & Settings -->
+    <string name="profile_title">Profile &amp; Settings</string>
+    <string name="saved_items_title">Reading List (Available Offline)</string>
+    <string name="settings_title">Preferences</string>
+    <string name="setting_country">Preferred Country</string>
+    <string name="setting_language">Language / Taal</string>
+    <string name="setting_theme">Theme</string>
+    <string name="setting_quiet_hours">Quiet hours (no notifications in evenings/weekends)</string>
+    <string name="account_section">Account &amp; Privacy (GDPR)</string>
+    <string name="sign_in_google">Sign in with Google (Optional)</string>
+    <string name="sign_out">Sign out</string>
+    <string name="export_data">Download my data (GDPR/AVG)</string>
+    <string name="delete_account">Delete account</string>
+    <string name="privacy_policy">Privacy Policy &amp; GDPR</string>
+    <string name="terms_sources">Sources &amp; Copyright Attribution</string>
+    <string name="checklist_title">Pre-launch checklist &amp; Audit</string>
+</resources>

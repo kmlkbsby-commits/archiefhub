@@ -1,0 +1,8 @@
+{
+  "name": "ArchiefHub",
+  "description": "Vaknieuws, themadossiers, agenda, archiefbronnen en community voor archiefprofessionals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

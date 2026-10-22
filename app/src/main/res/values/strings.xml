@@ -1,0 +1,88 @@
+<resources>
+    <string name="app_name">ArchiefHub</string>
+    <string name="app_slogan">De wereld verandert, de archieven veranderen mee.</string>
+    <string name="app_promise">Nieuws, kennis, activiteiten, archiefbronnen en contact met vakgenoten samen op één rustige en betrouwbare plek.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Voorpagina</string>
+    <string name="nav_discover">Ontdekken</string>
+    <string name="nav_agenda">Agenda</string>
+    <string name="nav_community">Community</string>
+    <string name="nav_profile">Profiel</string>
+    <string name="nav_assistant">Archief-Assistent</string>
+
+    <!-- General -->
+    <string name="save">Bewaren</string>
+    <string name="saved">Bewaard</string>
+    <string name="remove">Verwijderen</string>
+    <string name="cancel">Annuleren</string>
+    <string name="confirm">Bevestigen</string>
+    <string name="close">Sluiten</string>
+    <string name="open_source">Bekijk bij de bron</string>
+    <string name="source_label">Bron: %s</string>
+    <string name="rights_label">Rechten: %s</string>
+    <string name="verified_on">Gecontroleerd: %s</string>
+    <string name="offline_badge">Offline modus — bewaarde inhoud beschikbaar</string>
+    <string name="last_updated">Laatst bijgewerkt: %s</string>
+    <string name="demo_content_notice">Redactionele voorbeeldselectie (gecontroleerde bronnen)</string>
+
+    <!-- Home -->
+    <string name="home_curated_title">Selectie van de dag</string>
+    <string name="home_curated_subtitle">Dagelijks redactioneel geselecteerd vaknieuws</string>
+    <string name="home_topic_title">Thema van de dag</string>
+    <string name="home_search_hint">Zoek in nieuws, dossiers en archiefbronnen…</string>
+
+    <!-- Discover -->
+    <string name="discover_title">Ontdekken &amp; Zoeken</string>
+    <string name="tab_news">Vaknieuws</string>
+    <string name="tab_dossiers">Themadossiers</string>
+    <string name="tab_catalogs">Archiefbronnen</string>
+    <string name="catalog_disclaimer">De app vervangt de oorspronkelijke archiefcatalogus niet. Alle zoekresultaten verwijzen direct naar de beherende instelling.</string>
+    <string name="persistent_link">Blijvende link (PID)</string>
+
+    <!-- Agenda -->
+    <string name="agenda_title">Vakagenda</string>
+    <string name="view_list">Lijst</string>
+    <string name="view_month">Maand</string>
+    <string name="add_to_calendar">In agenda plaatsen</string>
+    <string name="filter_all">Alle</string>
+    <string name="filter_seminars">Seminars</string>
+    <string name="filter_conferences">Congressen</string>
+    <string name="filter_courses">Cursussen</string>
+    <string name="filter_webinars">Webinars</string>
+
+    <!-- Community -->
+    <string name="community_title">Vakforum</string>
+    <string name="new_topic">Nieuw gesprek</string>
+    <string name="accept_rules_title">ArchiefHub Gedragscode</string>
+    <string name="accept_rules_body">Welkom bij het ArchiefHub-vakforum. We voeren professionele, respectvolle gesprekken over archivistiek en informatiebeheer. Schending van het auteursrecht, beledigingen, commerciële reclame en het delen van privacygevoelige persoonsgegevens zijn verboden. Gaat u akkoord?</string>
+    <string name="accept_rules_btn">Ik ga akkoord</string>
+    <string name="report_content">Rapporteer bericht</string>
+    <string name="block_user">Blokkeer gebruiker</string>
+    <string name="user_blocked_notice">Gebruiker is geblokkeerd. Berichten van deze auteur zijn verborgen.</string>
+    <string name="report_submitted">Melding ontvangen. Onze moderators beoordelen dit binnen 24 uur.</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Archief-Assistent</string>
+    <string name="assistant_disclaimer">AI-assistent voor archivistisch vakonderzoek en standaarden (OAIS, ISAD(G), Archiefwet). Verifieer altijd bij officiële bronnen. Geen juridisch bindend advies.</string>
+    <string name="ask_question_hint">Stel een vakvraag (bijv. OAIS, Archiefwet, HTR)…</string>
+    <string name="clear_chat">Wis gesprek</string>
+    <string name="citations_title">Geraadpleegde bronnen:</string>
+
+    <!-- Profile & Settings -->
+    <string name="profile_title">Profiel &amp; Instellingen</string>
+    <string name="saved_items_title">Leeslijst (Offline beschikbaar)</string>
+    <string name="settings_title">Voorkeuren</string>
+    <string name="setting_country">Land van voorkeur</string>
+    <string name="setting_language">Taal / Language</string>
+    <string name="setting_theme">Thema</string>
+    <string name="setting_quiet_hours">Rustige uren (geen meldingen in avond/weekend)</string>
+    <string name="account_section">Account &amp; Privacy (AVG)</string>
+    <string name="sign_in_google">Aanmelden met Google (Optioneel)</string>
+    <string name="sign_out">Afmelden</string>
+    <string name="export_data">Mijn gegevens downloaden (AVG)</string>
+    <string name="delete_account">Account verwijderen</string>
+    <string name="privacy_policy">Privacybeleid &amp; AVG</string>
+    <string name="terms_sources">Bronnen &amp; Auteursrechten</string>
+    <string name="checklist_title">Pre-launch checklist &amp; Verantwoording</string>
+</resources>
