@@ -50,6 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.mouseDragScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,12 +78,13 @@ fun AssistantScreen(
     val input by viewModel.assistantInput.collectAsState()
     val isThinking by viewModel.isAssistantThinking.collectAsState()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     val suggestedQuestions = listOf(
         "Wat zijn de 6 functies van het OAIS-model?",
         "Wat verandert er bij de modernisering van de Archiefwet?",
         "Welke tools zijn geschikt voor HTR (handschriftherkenning)?",
-        "Verschil tussen ISAD(G) en Records in Contexts (RiC)?"
+        "Wat is het verschil tussen ISAD(G) en RiC?"
     )
 
     LaunchedEffect(messages.size) {
@@ -138,6 +142,7 @@ fun AssistantScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .adaptiveScroll(listState, coroutineScope)
         ) {
             items(messages, key = { it.id }) { msg ->
                 MessageBubble(

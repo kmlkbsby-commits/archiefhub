@@ -8,20 +8,30 @@ import com.example.data.auth.SignInResult
 import com.example.data.local.ArchiefDatabase
 import com.example.data.local.PreferencesManager
 import com.example.data.local.SavedItemEntity
+import com.example.data.model.ArchivalUser
 import com.example.data.model.ArchiveRecord
 import com.example.data.model.AssistantMessage
 import com.example.data.model.DossierItem
 import com.example.data.model.EventItem
 import com.example.data.model.ForumReply
 import com.example.data.model.ForumTopic
+import com.example.data.model.HeritageOrganization
 import com.example.data.model.NewsItem
+import com.example.data.model.ArchiveUiState
+import com.example.data.model.ReportedTopic
 import com.example.data.model.UserPreferences
+import com.example.data.model.VacancyItem
 import com.example.data.repository.AiAssistantRepository
 import com.example.data.repository.ArchiefRepository
+import com.example.data.repository.UserPreferencesRepository
+import com.example.util.changeAppLanguage
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,7 +41,33 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     val repository = ArchiefRepository(database)
     val assistantRepository = AiAssistantRepository()
     val preferencesManager = PreferencesManager(application)
+    val userPreferencesRepository = UserPreferencesRepository(application)
     val googleAuthUiClient = GoogleAuthUiClient(application)
+
+    fun fetchArchiveNews(location: String): Flow<ArchiveUiState> {
+        return repository.fetchArchiveNewsState(location)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<ArchiveUiState> = userPreferencesRepository.userPreferencesFlow
+        .flatMapLatest { prefs ->
+            fetchArchiveNews(prefs.location)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ArchiveUiState.Loading
+        )
+
+    fun onLocationChanged(newLocation: String, newLanguage: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.updateLocationAndLanguage(newLocation, newLanguage)
+            preferencesManager.setCountry(newLocation)
+            preferencesManager.setLanguage(newLanguage)
+            changeAppLanguage(newLanguage)
+            _statusNotice.value = "Regio: ${newLocation.uppercase()}, Taal: ${newLanguage.uppercase()}"
+        }
+    }
 
     val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferencesFlow
         .stateIn(
@@ -55,6 +91,23 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         )
 
     val forumTopics: StateFlow<List<ForumTopic>> = repository.forumTopics
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val vacancies: StateFlow<List<VacancyItem>> = repository.vacancies
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    val heritageOrganizations: List<HeritageOrganization> = repository.heritageOrganizations
+    val archivalUsers: List<ArchivalUser> = repository.archivalUsers
+
+    val reportedTopics: StateFlow<List<ReportedTopic>> = repository.reportedTopics
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -87,6 +140,18 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     private val _selectedForumTopic = MutableStateFlow<ForumTopic?>(null)
     val selectedForumTopic: StateFlow<ForumTopic?> = _selectedForumTopic.asStateFlow()
+
+    private val _selectedVacancyItem = MutableStateFlow<VacancyItem?>(null)
+    val selectedVacancyItem: StateFlow<VacancyItem?> = _selectedVacancyItem.asStateFlow()
+
+    private val _vacancyFilter = MutableStateFlow("Alle")
+    val vacancyFilter: StateFlow<String> = _vacancyFilter.asStateFlow()
+
+    private val _heritageProvinceFilter = MutableStateFlow("Alle")
+    val heritageProvinceFilter: StateFlow<String> = _heritageProvinceFilter.asStateFlow()
+
+    private val _isAdminMode = MutableStateFlow(false)
+    val isAdminMode: StateFlow<Boolean> = _isAdminMode.asStateFlow()
 
     // Discovery Search State
     private val _searchQuery = MutableStateFlow("")
@@ -148,6 +213,50 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectForumTopic(topic: ForumTopic?) {
         _selectedForumTopic.value = topic
+    }
+
+    fun selectVacancyItem(item: VacancyItem?) {
+        _selectedVacancyItem.value = item
+    }
+
+    fun setVacancyFilter(filter: String) {
+        _vacancyFilter.value = filter
+    }
+
+    fun setHeritageProvinceFilter(province: String) {
+        _heritageProvinceFilter.value = province
+    }
+
+    fun toggleAdminMode() {
+        _isAdminMode.value = !_isAdminMode.value
+        _statusNotice.value = if (_isAdminMode.value) "Beheerdersmodus geactiveerd" else "Beheerdersmodus gedeactiveerd"
+    }
+
+    fun setAdminMode(enabled: Boolean) {
+        _isAdminMode.value = enabled
+        _statusNotice.value = if (enabled) "Beheerdersmodus geactiveerd" else "Beheerdersmodus gedeactiveerd"
+    }
+
+    fun resolveReport(topicId: String, removeTopic: Boolean) {
+        repository.resolveReportedTopic(topicId, removeTopic)
+        _statusNotice.value = if (removeTopic) "Bericht verwijderd uit forum" else "Melding goedgekeurd & afgesloten"
+    }
+
+    fun resolveReport(topicId: String, action: String) {
+        val remove = action.equals("REMOVED", ignoreCase = true) || action.equals("Verwijderd", ignoreCase = true)
+        resolveReport(topicId, remove)
+    }
+
+    fun toggleSaveVacancy(vacancy: VacancyItem, isCurrentlySaved: Boolean) {
+        viewModelScope.launch {
+            if (isCurrentlySaved) {
+                repository.removeItem(vacancy.id)
+                _statusNotice.value = "Vacature verwijderd uit leeslijst"
+            } else {
+                repository.saveVacancy(vacancy)
+                _statusNotice.value = "Vacature bewaard in leeslijst (offline)"
+            }
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -327,6 +436,8 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     fun setLanguage(code: String) {
         viewModelScope.launch {
             preferencesManager.setLanguage(code)
+            userPreferencesRepository.updateLocationAndLanguage(userPreferences.value.location, code)
+            changeAppLanguage(code)
             _statusNotice.value = "Taal: ${code.uppercase()}"
         }
     }
@@ -342,6 +453,8 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                 else -> "nl"
             }
             preferencesManager.setLanguage(nextLang)
+            userPreferencesRepository.updateLocationAndLanguage(userPreferences.value.location, nextLang)
+            changeAppLanguage(nextLang)
             _statusNotice.value = "Taal: ${nextLang.uppercase()}"
         }
     }

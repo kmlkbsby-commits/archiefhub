@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
+import com.example.ui.components.ArchiefToastBanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,7 +62,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.keyboardScrollable
+import com.example.ui.components.mouseDragScroll
+import com.example.ui.components.searchKeyboardNavigation
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -90,9 +103,13 @@ fun CommunityScreen(
     val likedTopicIds by viewModel.likedTopicIds.collectAsState()
     val bookmarkedTopicIds by viewModel.bookmarkedTopicIds.collectAsState()
 
+    var showAuthRequiredDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var showNewTopicDialog by remember { mutableStateOf(false) }
     var reportingTopic by remember { mutableStateOf<ForumTopic?>(null) }
+    val topicListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     var blockingTopic by remember { mutableStateOf<ForumTopic?>(null) }
 
     val activeChannelTopics = allTopics.filter { topic ->
@@ -107,6 +124,7 @@ fun CommunityScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .keyboardScrollable(topicListState, coroutineScope)
             .testTag("community_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -174,8 +192,18 @@ fun CommunityScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .searchKeyboardNavigation(
+                            focusManager = focusManager,
+                            onDown = {
+                                coroutineScope.launch {
+                                    topicListState.scrollBy(220f)
+                                }
+                            }
+                        )
                         .testTag("forum_search_input")
                 )
             }
@@ -197,11 +225,13 @@ fun CommunityScreen(
                 }
             } else {
                 LazyColumn(
+                    state = topicListState,
                     contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .adaptiveScroll(topicListState, coroutineScope)
                 ) {
                     items(activeChannelTopics, key = { it.id }) { topic ->
                         val isLiked = likedTopicIds.contains(topic.id)
@@ -226,10 +256,12 @@ fun CommunityScreen(
             }
         }
 
-        // FAB: New Topic
+        // FAB: New Topic (Gated: requires Google Sign-In & Code of Conduct acceptance)
         FloatingActionButton(
             onClick = {
-                if (!preferences.communityRulesAccepted) {
+                if (!preferences.isGoogleSignedIn) {
+                    showAuthRequiredDialog = true
+                } else if (!preferences.communityRulesAccepted) {
                     showRulesDialog = true
                 } else {
                     showNewTopicDialog = true
@@ -244,6 +276,46 @@ fun CommunityScreen(
         ) {
             Icon(imageVector = Icons.Default.Add, contentDescription = "Nieuw gesprek")
         }
+    }
+
+    // Google Sign-In Required Dialog for Community Posting
+    if (showAuthRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showAuthRequiredDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Aanmelden vereist",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Om onderwerpen of reacties te plaatsen op het vakforum is een geverifieerd Google-account vereist conform het communitybeleid.",
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAuthRequiredDialog = false
+                        viewModel.signInWithGoogle()
+                    },
+                    modifier = Modifier.testTag("btn_auth_required_signin")
+                ) {
+                    Text("Aanmelden met Google")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAuthRequiredDialog = false }) {
+                    Text("Annuleren")
+                }
+            }
+        )
     }
 
     // Community Rules Acceptance Dialog
@@ -664,12 +736,19 @@ fun TopicDetailModal(
 ) {
     val replies by viewModel.repository.getRepliesForTopic(topic.id).collectAsState(initial = emptyList())
     val preferences by viewModel.userPreferences.collectAsState()
+    val statusNotice by viewModel.statusNotice.collectAsState()
     var replyText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onClose,
         title = {
             Column {
+                ArchiefToastBanner(
+                    message = statusNotice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -728,9 +807,15 @@ fun TopicDetailModal(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
+                val repliesListState = rememberLazyListState()
+                val modalScope = rememberCoroutineScope()
+
                 // Replies List
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    state = repliesListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .mouseDragScroll(repliesListState, modalScope),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (replies.isEmpty()) {
@@ -770,40 +855,68 @@ fun TopicDetailModal(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Reply composer
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = replyText,
-                        onValueChange = { replyText = it },
-                        placeholder = { Text("Plaats een reactie…", style = MaterialTheme.typography.bodyMedium) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("input_reply_text"),
-                        maxLines = 2
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(
-                        onClick = {
-                            if (replyText.isNotBlank()) {
-                                viewModel.addReplyToSelectedTopic(
-                                    content = replyText,
-                                    authorName = preferences.userName ?: "Drs. J. van Dam",
-                                    authorInstitution = "Archiefprofessional"
-                                )
-                                replyText = ""
-                            }
-                        },
-                        enabled = replyText.isNotBlank(),
-                        modifier = Modifier.testTag("btn_send_reply")
+                // Reply composer (Gated: requires Google Sign-In)
+                if (!preferences.isGoogleSignedIn) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Plaats reactie",
-                            tint = if (replyText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Meld u aan met Google om te reageren.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Button(
+                                onClick = { viewModel.signInWithGoogle() },
+                                modifier = Modifier.testTag("btn_modal_signin_to_reply")
+                            ) {
+                                Text("Aanmelden", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = replyText,
+                            onValueChange = { replyText = it },
+                            placeholder = { Text("Plaats een reactie…", style = MaterialTheme.typography.bodyMedium) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("input_reply_text"),
+                            maxLines = 2
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = {
+                                if (replyText.isNotBlank()) {
+                                    viewModel.addReplyToSelectedTopic(
+                                        content = replyText,
+                                        authorName = preferences.userName ?: "Drs. J. van Dam",
+                                        authorInstitution = "Archiefprofessional"
+                                    )
+                                    replyText = ""
+                                }
+                            },
+                            enabled = replyText.isNotBlank(),
+                            modifier = Modifier.testTag("btn_send_reply")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Plaats reactie",
+                                tint = if (replyText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

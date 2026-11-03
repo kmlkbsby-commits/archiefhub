@@ -37,11 +37,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.FilledTonalButton
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import com.example.data.model.SpecialCalendarDay
+import com.example.data.model.SpecialDayCategory
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
@@ -52,6 +68,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoCameraFront
 import androidx.compose.material3.AlertDialog
+import com.example.ui.components.ArchiefToastBanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -69,6 +86,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,12 +104,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import com.example.data.model.EventItem
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.mouseDragScroll
+import com.example.ui.components.searchKeyboardNavigation
 import com.example.ui.theme.ArchiveNavy
 import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,45 +129,117 @@ fun AgendaScreen(
     val context = LocalContext.current
     val savedItems by viewModel.savedItems.collectAsState()
     val savedIds = savedItems.map { it.id }.toSet()
+    val statusNotice by viewModel.statusNotice.collectAsState()
+
+    // Dynamic Date Initialization - always starts strictly with device current date (LocalDate.now())
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var currentYearMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    var selectedDate by remember { mutableStateOf<LocalDate?>(today) }
+
+    // Dynamic Time Flow - adapts automatically when app resumes or day changes
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val newToday = LocalDate.now()
+        if (newToday != today) {
+            val wasCurrentMonth = currentYearMonth == YearMonth.from(today)
+            val wasTodaySelected = selectedDate == today
+            today = newToday
+            if (wasCurrentMonth) {
+                currentYearMonth = YearMonth.from(newToday)
+            }
+            if (wasTodaySelected) {
+                selectedDate = newToday
+            }
+        }
+    }
 
     var selectedCategory by remember { mutableStateOf("Alle") }
-    var selectedMonth by remember { mutableStateOf("OKT") } // "OKT" or "NOV"
-    var selectedDayNumber by remember { mutableStateOf<Int?>(null) }
+    var timeFilter by remember { mutableStateOf("Alle") } // "Alle", "Aankomend", "Afgelopen"
     var isCalendarExpanded by remember { mutableStateOf(false) }
     var searchEventQuery by remember { mutableStateOf("") }
     var viewingEventDetails by remember { mutableStateOf<EventItem?>(null) }
 
     val filterOptions = listOf("Alle", "Bijeenkomst", "Congres", "Seminar", "Webinar", "Cursus")
+    val timeOptions = listOf("Alle", "Aankomend", "Afgelopen")
 
     // Filter events
     val allEvents = viewModel.repository.events
+    val now = System.currentTimeMillis()
     val filteredEvents = allEvents.filter { event ->
+        val eventDate = event.toLocalDate()
+        val matchesTime = when (timeFilter) {
+            "Aankomend" -> event.endTimestamp >= now
+            "Afgelopen" -> event.endTimestamp < now
+            else -> true
+        }
         val matchesCategory = selectedCategory == "Alle" || event.category.equals(selectedCategory, ignoreCase = true)
-        val matchesMonth = event.monthDisplay == selectedMonth
-        val matchesDay = selectedDayNumber == null || event.dayNumber == selectedDayNumber
+        val matchesDate = if (selectedDate != null) {
+            eventDate == selectedDate
+        } else {
+            eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month
+        }
         val matchesSearch = searchEventQuery.isBlank() ||
                 event.title.contains(searchEventQuery, ignoreCase = true) ||
                 event.organizer.contains(searchEventQuery, ignoreCase = true) ||
                 event.speakers.contains(searchEventQuery, ignoreCase = true) ||
                 event.locationOrOnline.contains(searchEventQuery, ignoreCase = true)
 
-        matchesCategory && matchesMonth && matchesDay && matchesSearch
+        matchesTime && matchesCategory && matchesDate && matchesSearch
     }
 
     // Days in current selected month with scheduled events
-    val eventDaysInSelectedMonth = allEvents
-        .filter { it.monthDisplay == selectedMonth }
+    val eventDaysInSelectedMonth = allEvents.mapNotNull { event ->
+        val eventDate = event.toLocalDate()
+        if (eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month) {
+            eventDate.dayOfMonth
+        } else null
+    }.toSet()
+
+    // Officiële Nederlandse feestdagen (Rijksoverheid)
+    val allSpecialDays = viewModel.repository.specialCalendarDays
+    val monthSpecialDays = allSpecialDays.filter { specialDay ->
+        specialDay.yearMonth.year == currentYearMonth.year && specialDay.yearMonth.month == currentYearMonth.month
+    }
+
+    val publicHolidayDaysInMonth = monthSpecialDays
+        .filter { it.category == SpecialDayCategory.PUBLIC_HOLIDAY }
         .map { it.dayNumber }
         .toSet()
 
+    val heritageDaysInMonth = emptySet<Int>()
+
+    val filteredSpecialDays = monthSpecialDays.filter { specialDay ->
+        val matchesDay = if (selectedDate != null) {
+            specialDay.yearMonth.year == selectedDate!!.year &&
+            specialDay.yearMonth.month == selectedDate!!.month &&
+            specialDay.dayNumber == selectedDate!!.dayOfMonth
+        } else true
+        val matchesSearch = searchEventQuery.isBlank() ||
+                specialDay.title.contains(searchEventQuery, ignoreCase = true) ||
+                specialDay.description.contains(searchEventQuery, ignoreCase = true) ||
+                specialDay.officialAuthority.contains(searchEventQuery, ignoreCase = true)
+        matchesDay && matchesSearch
+    }
+
     val listState = rememberLazyListState()
+    val weekRowState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
+    val isCurrentMonth = currentYearMonth == YearMonth.from(today)
+    LaunchedEffect(today, currentYearMonth) {
+        if (isCurrentMonth) {
+            val targetIndex = maxOf(0, today.dayOfMonth - 2)
+            weekRowState.animateScrollToItem(targetIndex)
+        } else {
+            weekRowState.scrollToItem(0)
+        }
+    }
 
     LazyColumn(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .mouseDragScroll(listState, coroutineScope)
+            .adaptiveScroll(listState, coroutineScope)
             .testTag("agenda_screen"),
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
@@ -169,20 +268,39 @@ fun AgendaScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (selectedMonth == "OKT") "Oktober 2026" else "November 2026",
+                            text = currentYearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("nl"))).replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Quick "Vandaag" button if not currently viewing today
+                        if (!isCurrentMonth || selectedDate != today) {
+                            FilledTonalButton(
+                                onClick = {
+                                    currentYearMonth = YearMonth.from(today)
+                                    selectedDate = today
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .testTag("btn_today_jump")
+                            ) {
+                                Text(
+                                    text = "Vandaag",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+
                         // Month switch buttons
                         IconButton(
                             onClick = {
-                                selectedMonth = "OKT"
-                                selectedDayNumber = null
+                                currentYearMonth = currentYearMonth.minusMonths(1)
+                                selectedDate = null
                             },
-                            enabled = selectedMonth != "OKT",
                             modifier = Modifier.size(32.dp).testTag("btn_prev_month")
                         ) {
                             Icon(
@@ -194,10 +312,9 @@ fun AgendaScreen(
 
                         IconButton(
                             onClick = {
-                                selectedMonth = "NOV"
-                                selectedDayNumber = null
+                                currentYearMonth = currentYearMonth.plusMonths(1)
+                                selectedDate = null
                             },
-                            enabled = selectedMonth != "NOV",
                             modifier = Modifier.size(32.dp).testTag("btn_next_month")
                         ) {
                             Icon(
@@ -210,19 +327,33 @@ fun AgendaScreen(
                         Spacer(modifier = Modifier.width(4.dp))
 
                         // Toggle Expand/Collapse Calendar Grid
-                        TextButton(
-                            onClick = { isCalendarExpanded = !isCalendarExpanded },
-                            modifier = Modifier.testTag("btn_toggle_calendar_expand")
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isCalendarExpanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .clickable { isCalendarExpanded = !isCalendarExpanded }
+                                .testTag("btn_toggle_calendar_expand")
                         ) {
-                            Text(
-                                text = if (isCalendarExpanded) "Verberg" else "Maandraster",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Icon(
-                                imageVector = if (isCalendarExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isCalendarExpanded) "Weekoverzicht" else "Maandoverzicht",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = if (isCalendarExpanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = if (isCalendarExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = if (isCalendarExpanded) "Maandoverzicht inklappen" else "Maandoverzicht openen",
+                                    tint = if (isCalendarExpanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -256,9 +387,10 @@ fun AgendaScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Month Grid Days (October 2026 starts on Thursday / Nov on Sunday)
-                        val daysCount = if (selectedMonth == "OKT") 31 else 30
-                        val startOffset = if (selectedMonth == "OKT") 3 else 6 // zero-indexed offset
+                        // Month Grid Days - dynamically calculated for any month and year
+                        val daysCount = currentYearMonth.lengthOfMonth()
+                        val firstDayOfWeek = currentYearMonth.atDay(1).dayOfWeek.value // 1 (Mon) to 7 (Sun)
+                        val startOffset = firstDayOfWeek - 1 // zero-indexed offset
                         val totalCells = ((daysCount + startOffset + 6) / 7) * 7
 
                         for (week in 0 until totalCells / 7) {
@@ -272,43 +404,60 @@ fun AgendaScreen(
                                     val cellNumber = week * 7 + dayIndex
                                     val dayNum = cellNumber - startOffset + 1
                                     if (dayNum in 1..daysCount) {
+                                        val cellDate = currentYearMonth.atDay(dayNum)
                                         val hasEvent = eventDaysInSelectedMonth.contains(dayNum)
-                                        val isSelected = selectedDayNumber == dayNum
+                                        val isSelected = selectedDate == cellDate
+                                        val isToday = (cellDate == today)
+                                        val isHoliday = publicHolidayDaysInMonth.contains(dayNum)
+                                        val isHeritage = heritageDaysInMonth.contains(dayNum)
+
+                                        val cellBg = when {
+                                            isSelected -> MaterialTheme.colorScheme.primary
+                                            isToday -> Color(0xFF00796B) // Teal for CURRENT DAY
+                                            isHoliday -> Color(0xFFD32F2F) // Coral Red for PUBLIC HOLIDAY
+                                            isHeritage -> HeritageGoldDark // Gold/Amber for ARCHIVE & HERITAGE DAY
+                                            hasEvent -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> Color.Transparent
+                                        }
+
+                                        val cellTextColor = when {
+                                            isSelected || isToday || isHoliday || isHeritage -> Color.White
+                                            hasEvent -> MaterialTheme.colorScheme.onPrimaryContainer
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
 
                                         Box(
                                             modifier = Modifier
                                                 .size(36.dp)
                                                 .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        isSelected -> MaterialTheme.colorScheme.primary
-                                                        hasEvent -> MaterialTheme.colorScheme.primaryContainer
-                                                        else -> Color.Transparent
-                                                    }
-                                                )
+                                                .background(cellBg)
                                                 .clickable {
-                                                    selectedDayNumber = if (selectedDayNumber == dayNum) null else dayNum
-                                                },
+                                                    selectedDate = if (selectedDate == cellDate) null else cellDate
+                                                }
+                                                .testTag("calendar_grid_day_$dayNum"),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
                                                     text = dayNum.toString(),
                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontWeight = if (hasEvent || isSelected) FontWeight.Bold else FontWeight.Normal
+                                                        fontWeight = if (hasEvent || isSelected || isToday || isHoliday || isHeritage) FontWeight.Bold else FontWeight.Normal
                                                     ),
-                                                    color = when {
-                                                        isSelected -> MaterialTheme.colorScheme.onPrimary
-                                                        hasEvent -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                        else -> MaterialTheme.colorScheme.onSurface
-                                                    }
+                                                    color = cellTextColor
                                                 )
-                                                if (hasEvent) {
+                                                if (hasEvent || isToday || isHoliday || isHeritage) {
+                                                    val dotColor = when {
+                                                        isToday -> Color(0xFF80CBC4)
+                                                        isHoliday -> Color(0xFFFFCDD2)
+                                                        isHeritage -> HeritageGold
+                                                        isSelected -> HeritageGold
+                                                        else -> HeritageGoldDark
+                                                    }
                                                     Box(
                                                         modifier = Modifier
                                                             .size(4.dp)
                                                             .clip(CircleShape)
-                                                            .background(if (isSelected) HeritageGold else HeritageGoldDark)
+                                                            .background(dotColor)
                                                     )
                                                 }
                                             }
@@ -319,22 +468,50 @@ fun AgendaScreen(
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Calendar Color Legend
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceAround,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF00796B)))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Vandaag", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFD32F2F)))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Officiële Feestdag", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Evenement", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp))
+                            }
+                        }
                     }
                 }
 
-                // Interactive Horizontal Day Ribbon / Timeline Strip
+                // Interactive Horizontal Day Ribbon / Timeline Strip (Haftalık Görünüm)
                 LazyRow(
+                    state = weekRowState,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("agenda_week_row")
                 ) {
                     // "All Days" pill
-                    item {
+                    item(key = "agenda_day_all_item") {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selectedDayNumber == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (selectedDate == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
-                                .clickable { selectedDayNumber = null }
+                                .clickable { selectedDate = null }
                                 .testTag("agenda_day_all")
                         ) {
                             Column(
@@ -344,52 +521,91 @@ fun AgendaScreen(
                                 Text(
                                     text = "ALLE",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (selectedDayNumber == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (selectedDate == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = "Dagen",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                    color = if (selectedDayNumber == null) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (selectedDate == null) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
 
-                    // Events in selected month as date cards
-                    val monthEvents = allEvents.filter { it.monthDisplay == selectedMonth }
-                    items(monthEvents, key = { it.id }) { event ->
-                        val isSelected = selectedDayNumber == event.dayNumber
+                    // Days of current selected month centered around today
+                    val daysInSelectedMonth = currentYearMonth.lengthOfMonth()
+                    items(daysInSelectedMonth, key = { it + 1 }) { index ->
+                        val dayNum = index + 1
+                        val date = currentYearMonth.atDay(dayNum)
+                        val isToday = (date == today)
+                        val isSelected = (selectedDate == date)
+                        val hasEvent = eventDaysInSelectedMonth.contains(dayNum)
+                        val isHoliday = publicHolidayDaysInMonth.contains(dayNum)
+                        val isHeritage = heritageDaysInMonth.contains(dayNum)
+                        val weekdayLabel = date.format(DateTimeFormatter.ofPattern("EEE", Locale("nl"))).uppercase().take(2)
+
+                        val chipBg = when {
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            isToday -> Color(0xFF00796B) // Teal for CURRENT DAY
+                            isHoliday -> Color(0xFFD32F2F) // Coral Red
+                            isHeritage -> HeritageGoldDark
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+
+                        val textColor = when {
+                            isSelected || isToday || isHoliday || isHeritage -> Color.White
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
+
+                        val subTextColor = when {
+                            isSelected || isToday || isHoliday || isHeritage -> Color.White.copy(alpha = 0.85f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            border = if (eventDaysInSelectedMonth.contains(event.dayNumber)) {
-                                CardDefaults.outlinedCardBorder()
+                            color = chipBg,
+                            border = if (isToday && !isSelected) {
+                                BorderStroke(1.5.dp, Color(0xFF80CBC4))
+                            } else if (hasEvent && !isSelected) {
+                                BorderStroke(1.dp, HeritageGoldDark.copy(alpha = 0.6f))
                             } else null,
                             modifier = Modifier
                                 .clickable {
-                                    selectedDayNumber = if (selectedDayNumber == event.dayNumber) null else event.dayNumber
+                                    selectedDate = if (selectedDate == date) null else date
                                 }
-                                .testTag("agenda_day_chip_${event.dayNumber}")
+                                .testTag(if (isToday) "agenda_day_today" else "agenda_day_chip_$dayNum")
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = event.weekdayDisplay,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isToday) "VANDAAG" else weekdayLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = if (isToday) 9.sp else 10.sp,
+                                        fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = subTextColor
                                 )
                                 Text(
-                                    text = event.dayNumber.toString(),
+                                    text = dayNum.toString(),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    color = textColor
                                 )
+                                val dotColor = when {
+                                    isToday -> Color(0xFF80CBC4)
+                                    isHoliday -> Color(0xFFFFCDD2)
+                                    isHeritage -> HeritageGold
+                                    isSelected -> Color.White
+                                    hasEvent -> HeritageGold
+                                    else -> Color.Transparent
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(5.dp)
                                         .clip(CircleShape)
-                                        .background(if (isSelected) HeritageGold else HeritageGoldDark)
+                                        .background(dotColor)
                                 )
                             }
                         }
@@ -426,12 +642,43 @@ fun AgendaScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .searchKeyboardNavigation(
+                            focusManager = focusManager,
+                            onDown = {
+                                coroutineScope.launch {
+                                    listState.scrollBy(220f)
+                                }
+                            }
+                        )
                         .testTag("agenda_search_input")
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
+
+                // Timeframe Filter (Aankomend vs Afgelopen)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(timeOptions) { opt ->
+                        FilterChip(
+                            selected = timeFilter == opt,
+                            onClick = { timeFilter = opt },
+                            label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier.testTag("agenda_time_filter_$opt")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Category Filter Chips
                 LazyRow(
@@ -454,11 +701,13 @@ fun AgendaScreen(
         }
 
         // Active Date Filter Status Banner
-        if (selectedDayNumber != null) {
+        if (selectedDate != null) {
             item {
+                val dateFormatted = selectedDate?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("nl")))
+                val isTodayBanner = (selectedDate == today)
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = if (isTodayBanner) Color(0xFF00796B).copy(alpha = 0.12f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth().testTag("active_date_filter_banner")
                 ) {
                     Row(
                         modifier = Modifier
@@ -467,12 +716,28 @@ fun AgendaScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Gefilterd op: $selectedDayNumber $selectedMonth 2026 (${filteredEvents.size} bijeenkomst${if (filteredEvents.size != 1) "en" else ""})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        TextButton(onClick = { selectedDayNumber = null }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isTodayBanner) {
+                                Surface(
+                                    color = Color(0xFF00796B),
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.padding(end = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "VANDAAG",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Gefilterd op: $dateFormatted (${filteredEvents.size} bijeenkomst${if (filteredEvents.size != 1) "en" else ""})",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TextButton(onClick = { selectedDate = null }) {
                             Text("Toon alles", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                         }
                     }
@@ -480,8 +745,25 @@ fun AgendaScreen(
             }
         }
 
+        // Officiële feestdagen en erfgoeddagen in de feed
+        if (filteredSpecialDays.isNotEmpty()) {
+            items(filteredSpecialDays, key = { it.id }) { sDay ->
+                SpecialCalendarDayCard(
+                    specialDay = sDay,
+                    onOpenUrl = {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(sDay.sourceUrl))
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("AgendaScreen", "Cannot open URL: ${sDay.sourceUrl}", e)
+                        }
+                    }
+                )
+            }
+        }
+
         // Calendar-Style Events List
-        if (filteredEvents.isEmpty()) {
+        if (filteredEvents.isEmpty() && filteredSpecialDays.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -497,8 +779,13 @@ fun AgendaScreen(
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
+                        val emptyMessage = if (selectedDate != null) {
+                            "Geen bijeenkomsten of bijzondere dagen gepland op ${selectedDate?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("nl")))}."
+                        } else {
+                            "Geen bijeenkomsten of bijzondere dagen gevonden voor de gekozen filters."
+                        }
                         Text(
-                            text = "Geen bijeenkomsten gevonden voor de gekozen filters.",
+                            text = emptyMessage,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -506,10 +793,11 @@ fun AgendaScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(onClick = {
                             selectedCategory = "Alle"
-                            selectedDayNumber = null
+                            timeFilter = "Alle"
+                            selectedDate = null
                             searchEventQuery = ""
                         }) {
-                            Text("Filters resetten")
+                            Text(if (selectedDate != null) "Toon hele maand" else "Filters resetten")
                         }
                     }
                 }
@@ -554,6 +842,7 @@ fun AgendaScreen(
     viewingEventDetails?.let { event ->
         EventProgramModal(
             event = event,
+            statusNotice = statusNotice,
             onClose = { viewingEventDetails = null },
             onAddToCalendar = {
                 val intent = Intent(Intent.ACTION_INSERT).apply {
@@ -608,11 +897,18 @@ fun CalendarStyleEventCard(
             .testTag("calendar_event_card_${event.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            val eventLocalDate = event.toLocalDate()
+            val localeNl = Locale("nl")
+            val monthText = eventLocalDate.format(DateTimeFormatter.ofPattern("LLL", localeNl)).uppercase()
+            val weekdayText = eventLocalDate.format(DateTimeFormatter.ofPattern("EEE", localeNl)).uppercase().take(2)
+            val dayText = eventLocalDate.dayOfMonth.toString()
+            val dayMonthBadge = event.formatDayMonth()
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                // Calendar Date Badge (Left column)
+                // Calendar Date Badge (Left column) - dynamically calculated from event date
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -632,7 +928,7 @@ fun CalendarStyleEventCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = event.monthDisplay,
+                                text = monthText,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
@@ -640,7 +936,7 @@ fun CalendarStyleEventCard(
 
                         // Day Number
                         Text(
-                            text = event.dayNumber.toString(),
+                            text = dayText,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 24.sp
@@ -651,7 +947,7 @@ fun CalendarStyleEventCard(
 
                         // Weekday
                         Text(
-                            text = event.weekdayDisplay,
+                            text = weekdayText,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 4.dp)
@@ -687,6 +983,21 @@ fun CalendarStyleEventCard(
 
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "📅 $dayMonthBadge",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Row(
@@ -704,6 +1015,23 @@ fun CalendarStyleEventCard(
                                         text = event.meetingFormat,
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (event.endTimestamp < System.currentTimeMillis()) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        text = "AFGELOPEN",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -896,30 +1224,57 @@ fun CalendarStyleEventCard(
 @Composable
 fun EventProgramModal(
     event: EventItem,
+    statusNotice: String? = null,
     onClose: () -> Unit,
     onAddToCalendar: () -> Unit,
     onShare: () -> Unit,
     onOpenSource: () -> Unit
 ) {
+    val dayMonthBadge = event.formatDayMonth()
+    val fullDateDisplay = event.formatFullDate()
+
     AlertDialog(
         onDismissRequest = onClose,
         title = {
             Column {
+                ArchiefToastBanner(
+                    message = statusNotice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = event.category.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = event.category.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "📅 $dayMonthBadge",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
 
                     Row {
@@ -942,11 +1297,14 @@ fun EventProgramModal(
             }
         },
         text = {
+            val modalScrollState = rememberScrollState()
+            val modalScope = rememberCoroutineScope()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(modalScrollState)
+                    .mouseDragScroll(modalScrollState, modalScope),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Key metadata card
@@ -957,7 +1315,7 @@ fun EventProgramModal(
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = "📅 Datum: ${event.dateDisplay}",
+                            text = "📅 Datum: $fullDateDisplay ($dayMonthBadge)",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
@@ -1054,3 +1412,124 @@ fun EventProgramModal(
         }
     )
 }
+
+/**
+ * Distinctive, elegant card for Official Public Holidays and Archival/Heritage Days.
+ */
+@Composable
+fun SpecialCalendarDayCard(
+    specialDay: SpecialCalendarDay,
+    onOpenUrl: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isHoliday = specialDay.category == SpecialDayCategory.PUBLIC_HOLIDAY
+    val accentColor = if (isHoliday) Color(0xFFD32F2F) else Color(0xFFD97706)
+    val icon = if (isHoliday) Icons.Default.Celebration else Icons.Default.AccountBalance
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = CardDefaults.outlinedCardBorder(),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("special_day_card_${specialDay.id}")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = accentColor.copy(alpha = 0.15f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = specialDay.categoryLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = accentColor
+                        )
+                    }
+                }
+
+                Text(
+                    text = "${specialDay.dayNumber} ${specialDay.monthDisplay} ${specialDay.yearMonth.year} (${specialDay.weekdayDisplay})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = specialDay.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = specialDay.description,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bron: ${specialDay.officialAuthority}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                TextButton(
+                    onClick = onOpenUrl,
+                    modifier = Modifier.testTag("btn_special_day_source_${specialDay.id}")
+                ) {
+                    Text(
+                        text = "Meer info",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Default.OpenInNew,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

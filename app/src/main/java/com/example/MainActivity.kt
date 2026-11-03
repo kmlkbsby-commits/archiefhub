@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.worker.scheduleNewsSync
 import com.example.ui.ArchiefHubApp
 import com.example.ui.theme.ArchiefHubTheme
 import com.example.ui.viewmodel.ArchiefViewModel
@@ -19,6 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        scheduleNewsSync(this)
         setContent {
             val viewModel: ArchiefViewModel = viewModel()
             val preferences by viewModel.userPreferences.collectAsState()

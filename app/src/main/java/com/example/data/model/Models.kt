@@ -1,10 +1,16 @@
 package com.example.data.model
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
 enum class ContentType {
     NEWS,
     DOSSIER,
     EVENT,
-    ARCHIVE_RECORD
+    ARCHIVE_RECORD,
+    VACANCY
 }
 
 data class Country(
@@ -17,7 +23,8 @@ data class Country(
         val ALL = listOf(
             Country("NL", "Nederland", "🇳🇱", isDefault = true),
             Country("INT", "Internationaal", "🌍"),
-            Country("BE", "België (Vlaanderen)", "🇧🇪"),
+            Country("FR", "Frankrijk", "🇫🇷"),
+            Country("ES", "Spanje", "🇪🇸"),
             Country("DE", "Duitsland", "🇩🇪"),
             Country("UK", "Verenigd Koninkrijk", "🇬🇧")
         )
@@ -32,8 +39,9 @@ data class AppLanguage(
         val ALL = listOf(
             AppLanguage("nl", "Nederlands"),
             AppLanguage("en", "English"),
-            AppLanguage("de", "Deutsch (binnenkort)"),
-            AppLanguage("fr", "Français (binnenkort)")
+            AppLanguage("de", "Deutsch"),
+            AppLanguage("fr", "Français"),
+            AppLanguage("es", "Español")
         )
     }
 }
@@ -84,13 +92,49 @@ data class EventItem(
     val sourceUrl: String,
     val lastVerifiedDate: String,
     val category: String, // Seminar, Congres, Cursus, Webinar, Bijeenkomst
-    val dayNumber: Int = 26,
+    val dayNumber: Int = LocalDate.now().dayOfMonth,
     val monthDisplay: String = "OKT",
     val weekdayDisplay: String = "MA",
     val speakers: String = "",
     val programSchedule: List<String> = emptyList(),
     val meetingFormat: String = "Fysiek"
-)
+) {
+    fun toLocalDate(): LocalDate =
+        Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    fun formatDayMonth(locale: java.util.Locale = java.util.Locale("nl")): String {
+        val date = toLocalDate()
+        val mStr = date.format(java.time.format.DateTimeFormatter.ofPattern("MMM", locale)).replaceFirstChar { it.uppercase() }
+        return "${date.dayOfMonth} $mStr"
+    }
+
+    fun formatFullDate(locale: java.util.Locale = java.util.Locale("nl")): String {
+        val date = toLocalDate()
+        return date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+    }
+}
+
+enum class SpecialDayCategory {
+    PUBLIC_HOLIDAY,    // Officiële feest- en herdenkingsdag (Koraalrood)
+    HERITAGE_DAY,      // Archief- en erfgoed vakdag (Heritage Gold/Amber)
+    CURRENT_DAY        // Huidige dag / Vandaag (Smaragdgroen/Teal)
+}
+
+data class SpecialCalendarDay(
+    val id: String,
+    val dayNumber: Int,
+    val monthDisplay: String, // e.g. "OKT", "NOV"
+    val weekdayDisplay: String,
+    val title: String,
+    val category: SpecialDayCategory,
+    val categoryLabel: String,
+    val description: String,
+    val officialAuthority: String,
+    val sourceUrl: String,
+    val yearMonth: YearMonth = YearMonth.now()
+) {
+    fun toLocalDate(): LocalDate = yearMonth.atDay(dayNumber)
+}
 
 data class ArchiveRecord(
     val id: String,
@@ -155,5 +199,85 @@ data class UserPreferences(
     val communityRulesAccepted: Boolean = false,
     val isGoogleSignedIn: Boolean = false,
     val userEmail: String? = null,
-    val userName: String? = null
+    val userName: String? = null,
+    val location: String = selectedCountryCode,
+    val language: String = selectedLanguageCode
+) {
+    constructor(location: String, language: String) : this(
+        selectedCountryCode = location,
+        selectedLanguageCode = language,
+        isDarkMode = null,
+        quietHoursEnabled = true,
+        communityRulesAccepted = false,
+        isGoogleSignedIn = false,
+        userEmail = null,
+        userName = null,
+        location = location,
+        language = language
+    )
+}
+
+sealed interface ArchiveUiState {
+    object Loading : ArchiveUiState
+    data class Success(
+        val news: List<NewsItem>,
+        val location: String = "nl",
+        val language: String = "nl"
+    ) : ArchiveUiState
+    data class Error(val message: String) : ArchiveUiState
+}
+
+data class VacancyItem(
+    val id: String,
+    val title: String,
+    val organization: String,
+    val location: String,
+    val employmentType: String, // Vast, Tijdelijk, Stage, ZZP / Project
+    val hoursPerWeek: String,   // 32-36 uur, 36-40 uur, 24-28 uur, Stage (32 uur)
+    val salaryScale: String,    // Schaal 9-11 (CAO Gemeenten / CAO Rijk)
+    val deadline: String,       // bijv. "15 nov 2026"
+    val summary: String,
+    val requirements: List<String>,
+    val benefits: List<String>,
+    val applyUrl: String,
+    val publishedDate: String,
+    val isFeatured: Boolean = false,
+    val isInternship: Boolean = false
 )
+
+data class HeritageOrganization(
+    val id: String,
+    val name: String,
+    val abbreviation: String,
+    val province: String,
+    val city: String,
+    val category: String, // Regionaal Historisch Centrum (RHC), Gemeentearchief, Landelijk Archief, Erfgoedlab / Museum
+    val websiteUrl: String,
+    val catalogUrl: String,
+    val apiPidSupport: String, // OAI-PMH, SPARQL, IIIF, Persistent Identifiers (PID)
+    val description: String,
+    val visitorAddress: String
+)
+
+data class ReportedTopic(
+    val topicId: String,
+    val topicTitle: String,
+    val authorName: String,
+    val reportReason: String,
+    val reportedTimestamp: String,
+    val status: String = "In behandeling" // In behandeling, Goedgekeurd, Verwijderd
+)
+
+data class ArchivalUser(
+    val id: String,
+    val name: String,
+    val title: String,
+    val institution: String,
+    val email: String,
+    val role: String,
+    val isVerified: Boolean = true,
+    val joinedDate: String = "2026",
+    val status: String = "Actief"
+)
+
+

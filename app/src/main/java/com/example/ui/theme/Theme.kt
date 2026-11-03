@@ -13,40 +13,48 @@ import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = HeritageGoldLight,
-    onPrimary = ArchiveNavyDark,
-    primaryContainer = ArchiveNavyLight,
+    onPrimary = Color(0xFF140F03),
+    primaryContainer = DarkContainerHighlight,
     onPrimaryContainer = HeritageGoldLight,
     secondary = ArchiveSlateLight,
-    onSecondary = DarkBackground,
+    onSecondary = Color(0xFF0F1824),
     secondaryContainer = DarkSurfaceVariant,
     onSecondaryContainer = DarkTextPrimary,
     tertiary = HeritageGold,
+    onTertiary = Color(0xFF140F03),
+    tertiaryContainer = Color(0xFF332712),
+    onTertiaryContainer = HeritageGoldLight,
     background = DarkBackground,
     onBackground = DarkTextPrimary,
     surface = DarkSurface,
     onSurface = DarkTextPrimary,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkTextSecondary,
-    outline = DarkGreyBorder
+    outline = DarkGreyBorder,
+    outlineVariant = Color(0xFF283648)
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = ArchiveNavy,
     onPrimary = Color.White,
-    primaryContainer = SurfaceMuted,
+    primaryContainer = ArchiveSlatePale,
     onPrimaryContainer = ArchiveNavyDark,
     secondary = ArchiveSlate,
     onSecondary = Color.White,
-    secondaryContainer = ParchmentCream,
+    secondaryContainer = SoftContainerHighlight,
     onSecondaryContainer = ArchiveNavy,
     tertiary = HeritageGoldDark,
-    background = ParchmentCream,
+    onTertiary = Color.White,
+    tertiaryContainer = HeritageGoldPale,
+    onTertiaryContainer = Color(0xFF4A3405),
+    background = SoftParchmentBg,
     onBackground = TextPrimary,
-    surface = PaperWhite,
+    surface = SoftCardSurface,
     onSurface = TextPrimary,
-    surfaceVariant = SurfaceMuted,
+    surfaceVariant = SoftSurfaceVariant,
     onSurfaceVariant = TextSecondary,
-    outline = WarmGreyBorder
+    outline = SoftBorder,
+    outlineVariant = Color(0xFFE2DDD3)
 )
 
 @Composable

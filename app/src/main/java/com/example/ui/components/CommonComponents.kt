@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,10 +36,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Country
@@ -243,4 +251,87 @@ fun Modifier.mouseDragScroll(
         } while (event.changes.any { it.pressed })
     }
 }
+
+/**
+ * Enables smooth keyboard arrow-key navigation out of search fields.
+ * Prevents the cursor from getting stuck in single-line search fields when pressing down or up arrows.
+ */
+fun Modifier.searchKeyboardNavigation(
+    focusManager: FocusManager,
+    onDown: () -> Unit,
+    onUp: (() -> Unit)? = null
+): Modifier = this.onPreviewKeyEvent { event ->
+    if (event.type == KeyEventType.KeyDown) {
+        when (event.key) {
+            Key.DirectionDown -> {
+                focusManager.clearFocus()
+                onDown()
+                true
+            }
+            Key.DirectionUp -> {
+                if (onUp != null) {
+                    focusManager.clearFocus()
+                    onUp()
+                    true
+                } else false
+            }
+            Key.Enter -> {
+                focusManager.clearFocus()
+                true
+            }
+            else -> false
+        }
+    } else false
+}
+
+/**
+ * Universal modifier enabling keyboard Up/Down/PageUp/PageDown scrolling.
+ */
+fun Modifier.keyboardScrollable(
+    scrollableState: ScrollableState,
+    coroutineScope: CoroutineScope
+): Modifier = this
+    .focusable()
+    .onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown) {
+            when (event.key) {
+                Key.DirectionDown -> {
+                    coroutineScope.launch {
+                        scrollableState.scrollBy(220f)
+                    }
+                    true
+                }
+                Key.DirectionUp -> {
+                    coroutineScope.launch {
+                        scrollableState.scrollBy(-220f)
+                    }
+                    true
+                }
+                Key.PageDown -> {
+                    coroutineScope.launch {
+                        scrollableState.scrollBy(600f)
+                    }
+                    true
+                }
+                Key.PageUp -> {
+                    coroutineScope.launch {
+                        scrollableState.scrollBy(-600f)
+                    }
+                    true
+                }
+                else -> false
+            }
+        } else false
+    }
+
+/**
+ * Combined modifier for mouse dragging and keyboard arrow navigation.
+ */
+fun Modifier.adaptiveScroll(
+    scrollableState: ScrollableState,
+    coroutineScope: CoroutineScope
+): Modifier = this
+    .mouseDragScroll(scrollableState, coroutineScope)
+    .keyboardScrollable(scrollableState, coroutineScope)
+
 

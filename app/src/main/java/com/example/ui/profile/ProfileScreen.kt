@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -41,12 +43,14 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import com.example.ui.admin.AdminDashboardDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +67,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.mouseDragScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,13 +101,22 @@ fun ProfileScreen(
     var showPolicyDialog by remember { mutableStateOf(false) }
     var showChecklistDialog by remember { mutableStateOf(false) }
     var showGoogleAuthDialog by remember { mutableStateOf(false) }
+    var showAdminDashboard by remember { mutableStateOf(false) }
     var viewingSavedItem by remember { mutableStateOf<SavedItemEntity?>(null) }
 
+    val isAdminMode by viewModel.isAdminMode.collectAsState()
+    val reportedTopics by viewModel.reportedTopics.collectAsState()
+
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = modifier
             .fillMaxSize()
+            .adaptiveScroll(listState, coroutineScope)
             .testTag("profile_screen")
     ) {
         // Account Header Card
@@ -386,7 +402,7 @@ fun ProfileScreen(
                                 Text("Taal / Language", style = MaterialTheme.typography.bodyMedium)
                             }
                             Text(
-                                text = if (preferences.selectedLanguageCode == "en") "English" else "Nederlands",
+                                text = AppLanguage.ALL.find { it.code == preferences.selectedLanguageCode }?.displayName ?: "Nederlands",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -537,6 +553,66 @@ fun ProfileScreen(
                                 Text("Account & lokale data wissen", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                             }
                             Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Platformbeheer & Moderatie (Beheerderspaneel)
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Platformbeheer & Moderatie",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAdminDashboard = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_open_admin_dashboard"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AdminPanelSettings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Beheerderspaneel (Moderatie & Overzicht)",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    val pendingReports = reportedTopics.count { it.status == "In behandeling" }
+                                    Text(
+                                        text = if (pendingReports > 0)
+                                            "$pendingReports gemelde forumberichten vereisen moderatie"
+                                        else "Geen openstaande meldingen • Beheer actief",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        color = if (pendingReports > 0)
+                                            MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -754,6 +830,18 @@ fun ProfileScreen(
             }
         )
     }
+
+    // Beheerderspaneel / Moderatiedashboard
+    if (showAdminDashboard) {
+        AdminDashboardDialog(
+            reportedTopics = reportedTopics,
+            archivalUsers = viewModel.archivalUsers,
+            isAdminMode = isAdminMode,
+            onToggleAdminMode = { viewModel.setAdminMode(it) },
+            onResolveReport = { topicId, action -> viewModel.resolveReport(topicId, action) },
+            onDismiss = { showAdminDashboard = false }
+        )
+    }
 }
 
 /**
@@ -789,11 +877,14 @@ fun GoogleAccountAuthDialog(
             }
         },
         text = {
+            val authScrollState = rememberScrollState()
+            val authScope = rememberCoroutineScope()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(authScrollState)
+                    .mouseDragScroll(authScrollState, authScope),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(

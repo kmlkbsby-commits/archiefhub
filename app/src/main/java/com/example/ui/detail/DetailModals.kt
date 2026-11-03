@@ -3,6 +3,7 @@ package com.example.ui.detail
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import com.example.ui.components.mouseDragScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
+import com.example.ui.components.ArchiefToastBanner
 import com.example.ui.components.SourceRightsBadge
 import com.example.ui.theme.HeritageGoldDark
 
@@ -52,6 +60,7 @@ fun NewsDetailDialog(
     newsItem: NewsItem,
     isSaved: Boolean,
     onToggleSave: () -> Unit,
+    statusNotice: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -60,6 +69,12 @@ fun NewsDetailDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
+                ArchiefToastBanner(
+                    message = statusNotice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -99,11 +114,14 @@ fun NewsDetailDialog(
             }
         },
         text = {
+            val scrollState = rememberScrollState()
+            val coroutineScope = rememberCoroutineScope()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
+                    .mouseDragScroll(scrollState, coroutineScope)
             ) {
                 SourceRightsBadge(
                     sourceName = newsItem.sourceName,
@@ -142,6 +160,135 @@ fun NewsDetailDialog(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // AI Content Summarizer (AI Inhouds-Samenvatter)
+                var isAiSummaryExpanded by remember { mutableStateOf(true) }
+                val aiRepo = remember { com.example.data.repository.AiAssistantRepository() }
+                val aiSummary = remember(newsItem) {
+                    aiRepo.generateSummary(newsItem.title, newsItem.summary + " " + newsItem.fullSummary, newsItem.category)
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(12.dp),
+                    border = CardDefaults.outlinedCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai_summary_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { isAiSummaryExpanded = !isAiSummaryExpanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Bookmark,
+                                    contentDescription = null,
+                                    tint = HeritageGoldDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "AI Vak-Samenvatting (AI Summarizer)",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = if (isAiSummaryExpanded) "Inklappen" else "Uitvouwen",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (isAiSummaryExpanded) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = aiSummary.executiveSummary,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Kernpunten voor archivarissen & informatiebeheerders:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            for (takeaway in aiSummary.keyTakeaways) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = "• ",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                        color = HeritageGoldDark
+                                    )
+                                    Text(
+                                        text = takeaway,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "Vaknorm: ${aiSummary.archivalStandard}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Advies: ${aiSummary.practicalAdvice}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = aiSummary.confidenceBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = HeritageGoldDark
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -213,12 +360,19 @@ fun DossierDetailDialog(
     dossier: DossierItem,
     isSaved: Boolean,
     onToggleSave: () -> Unit,
+    statusNotice: String? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
+                ArchiefToastBanner(
+                    message = statusNotice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -272,11 +426,14 @@ fun DossierDetailDialog(
             }
         },
         text = {
+            val scrollState = rememberScrollState()
+            val coroutineScope = rememberCoroutineScope()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
+                    .mouseDragScroll(scrollState, coroutineScope)
             ) {
                 Text(
                     text = "Deskundige controle: ${dossier.expertReviewer} • ${dossier.publishedDate}",

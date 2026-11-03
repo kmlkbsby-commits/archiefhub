@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
 import com.example.ui.components.SourceRightsBadge
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.mouseDragScroll
 import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.HeritageGoldDark
@@ -71,12 +73,16 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .keyboardScrollable(listState, coroutineScope)
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .mouseDragScroll(listState, coroutineScope)
+                .adaptiveScroll(listState, coroutineScope)
                 .testTag("home_screen_lazy_column"),
             contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -84,7 +90,7 @@ fun HomeScreen(
             // Search Bar
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
                     shape = RoundedCornerShape(12.dp),
                     border = CardDefaults.outlinedCardBorder(),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -102,12 +108,12 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Zoeken",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Zoek in vaknieuws, dossiers en catalogi…",
+                            text = "Zoek in vaknieuws, dossiers en archiefbronnen…",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -143,7 +149,7 @@ fun HomeScreen(
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                         border = CardDefaults.outlinedCardBorder(),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -278,7 +284,7 @@ fun HomeScreen(
             }
         }
 
-        // Floating Action Button: "Vraag het mij"
+        // Floating Action Button: "Stel een vakvraag"
         ExtendedFloatingActionButton(
             onClick = onOpenAssistant,
             icon = {
@@ -290,7 +296,7 @@ fun HomeScreen(
             },
             text = {
                 Text(
-                    text = "Vraag het mij",
+                    text = "Stel een vakvraag",
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp
@@ -321,7 +327,7 @@ fun CleanNewsCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = CardDefaults.outlinedCardBorder(),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
@@ -387,7 +393,7 @@ fun CleanNewsCard(
                     ) {
                         Icon(
                             imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (isSaved) "Opgeslagen" else "Bewaar",
+                            contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

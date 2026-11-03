@@ -28,33 +28,41 @@
                 android:fillColor="#00000000"
                 android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
 
-            <!-- Bold Monogram 'A' in Crisp White -->
-            <path
-                android:fillColor="#FFFFFF"
-                android:pathData="M24,8 L11,38 L17,38 L20,31 L28,31 L31,38 L37,38 L24,8 Z M24,16.5 L26.8,25.5 L21.2,25.5 L24,16.5 Z" />
-
-            <!-- Archival Quill Feather - Primary Golden Vane -->
+            <!-- Archival Quill Feather - Primary Golden Plume (Upper Vane) -->
             <path
                 android:fillColor="#F6C74E"
-                android:pathData="M39,7 C34,11 29,18 26,26 C28.5,23 33,20 37,16 C38.5,14.5 39.5,11 39,7 Z" />
+                android:pathData="M35,8 C32,9 27,12 23,17 C19,22 17,27 18,31 C19.5,29 21.5,27.5 24,26.5 C21,29 20,32 21,34 C23,31 25.5,28.5 28,26.5 C26.5,29 27,31.5 28,32.5 C30,27.5 32,22 34,16.5 C35,13.5 35.5,10.5 35,8 Z" />
 
-            <!-- Archival Quill Feather - Secondary Accent Vane -->
+            <!-- Archival Quill Feather - Secondary Accent Plume (Lower Vane) -->
             <path
                 android:fillColor="#D8A52C"
-                android:pathData="M34,12 C30,17 26.5,23 24.5,30 C26,27 29,24 33,20 C34,16 34.5,13.5 34,12 Z" />
+                android:pathData="M35,8 C33.5,11.5 32,15 30,19 C32,17.5 34,15.5 35,13 C35.5,10.5 35.5,9 35,8 Z M29,21 C27,25 24.5,29 21,33.5 C23,31.5 25.5,29.5 27,26.5 C28.5,24 29,22 29,21 Z" />
 
-            <!-- Quill Spine & Nib -->
+            <!-- Quill Spine in Ivory and Gold -->
             <path
-                android:strokeColor="#F6C74E"
-                android:strokeWidth="2.2"
+                android:strokeColor="#FFF8E7"
+                android:strokeWidth="2.0"
                 android:strokeLineCap="round"
                 android:fillColor="#00000000"
-                android:pathData="M38,8 C33,14 27.5,23 23.5,34" />
+                android:pathData="M35,8 C30,15 25,23 20,33 L15.5,39" />
 
-            <!-- Sharp Nib Tip -->
+            <!-- Sharp Writing Nib in Solid Crisp White -->
             <path
                 android:fillColor="#FFFFFF"
-                android:pathData="M23.5,34 L21.5,39 L25.5,37 Z" />
+                android:pathData="M20.5,32 L15,39.5 L19,37 L22,33 Z" />
+
+            <!-- Nib Fine Ink Split -->
+            <path
+                android:strokeColor="#0B1C38"
+                android:strokeWidth="0.8"
+                android:strokeLineCap="round"
+                android:fillColor="#00000000"
+                android:pathData="M15,39.5 L17.5,36" />
+
+            <!-- Golden Ink Accent at Writing Tip -->
+            <path
+                android:fillColor="#F6C74E"
+                android:pathData="M13,41 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
         </group>
     </group>
 </vector>

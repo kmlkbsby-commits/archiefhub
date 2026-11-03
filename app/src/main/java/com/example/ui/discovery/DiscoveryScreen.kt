@@ -2,7 +2,9 @@ package com.example.ui.discovery
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +21,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -36,8 +44,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -46,24 +56,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import com.example.data.model.ArchiveRecord
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
 import com.example.ui.components.SourceRightsBadge
+import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.mouseDragScroll
+import com.example.ui.components.searchKeyboardNavigation
+import com.example.ui.heritage.HeritageDirectoryModal
 import com.example.ui.home.NewsCard
 import com.example.ui.theme.HeritageGoldDark
+import com.example.ui.vacancies.VacancyCard
 import com.example.ui.viewmodel.ArchiefViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun DiscoveryScreen(
@@ -74,16 +96,28 @@ fun DiscoveryScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Vaknieuws", "Themadossiers", "Archiefbronnen")
+    val tabs = listOf("Vaknieuws", "Themadossiers", "Archiefbronnen", "Vacatures")
+    var showHeritageModal by remember { mutableStateOf(false) }
 
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedCategory by viewModel.selectedCategoryFilter.collectAsState()
+    val selectedVacancyFilter by viewModel.vacancyFilter.collectAsState()
+    val vacancies by viewModel.vacancies.collectAsState()
+    val heritageOrgs = viewModel.heritageOrganizations
+    val selectedProvince by viewModel.heritageProvinceFilter.collectAsState()
 
     val newsList by viewModel.newsItems.collectAsState()
     val savedItems by viewModel.savedItems.collectAsState()
     val savedIds = savedItems.map { it.id }.toSet()
 
+    val newsListState = rememberLazyListState()
+    val dossiersListState = rememberLazyListState()
+    val recordsListState = rememberLazyListState()
+    val vacanciesListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
     val categories = listOf("Alle", "Wetgeving & Beleid", "AI & OCR/HTR", "Digitaal Bewaren", "Metadata & Linked Data", "Duurzaamheid")
+    val vacancyFilterOptions = listOf("Alle", "Vast", "Tijdelijk", "Stage")
 
     val filteredNews = newsList.filter { item ->
         val matchesCategory = selectedCategory == "Alle" || item.category == selectedCategory
@@ -108,9 +142,32 @@ fun DiscoveryScreen(
                 record.description.contains(searchQuery, ignoreCase = true)
     }
 
+    val filteredVacancies = vacancies.filter { vac ->
+        val matchesType = when (selectedVacancyFilter) {
+            "Alle" -> true
+            "Stage" -> vac.isInternship || vac.employmentType.contains("Stage", ignoreCase = true)
+            else -> vac.employmentType.contains(selectedVacancyFilter, ignoreCase = true)
+        }
+        val matchesSearch = searchQuery.isBlank() ||
+                vac.title.contains(searchQuery, ignoreCase = true) ||
+                vac.organization.contains(searchQuery, ignoreCase = true) ||
+                vac.location.contains(searchQuery, ignoreCase = true) ||
+                vac.summary.contains(searchQuery, ignoreCase = true)
+        matchesType && matchesSearch
+    }
+
+    val focusManager = LocalFocusManager.current
+    val activeListState = when (selectedTab) {
+        0 -> newsListState
+        1 -> dossiersListState
+        2 -> recordsListState
+        else -> vacanciesListState
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
+            .keyboardScrollable(activeListState, coroutineScope)
             .testTag("discovery_screen")
     ) {
         // Search Input Bar
@@ -122,9 +179,21 @@ fun DiscoveryScreen(
                 Icon(imageVector = Icons.Default.Search, contentDescription = "Zoeken")
             },
             trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                        Icon(imageVector = Icons.Default.Clear, contentDescription = "Wissen")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Wissen")
+                        }
+                    }
+                    IconButton(
+                        onClick = { showHeritageModal = true },
+                        modifier = Modifier.testTag("search_bar_heritage_guide_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalance,
+                            contentDescription = "Erfgoedgids & RHC's",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             },
@@ -134,34 +203,62 @@ fun DiscoveryScreen(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface
             ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
+                .searchKeyboardNavigation(
+                    focusManager = focusManager,
+                    onDown = {
+                        coroutineScope.launch {
+                            activeListState.scrollBy(220f)
+                        }
+                    }
+                )
                 .testTag("discovery_search_input")
         )
 
-        // Category Filter Chips
+        // Filter Chips row (Full width, comfortable spacing)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
         ) {
-            items(categories) { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat,
-                    onClick = { viewModel.setCategoryFilter(cat) },
-                    label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+            if (selectedTab == 3) {
+                items(vacancyFilterOptions) { opt ->
+                    FilterChip(
+                        selected = selectedVacancyFilter == opt,
+                        onClick = { viewModel.setVacancyFilter(opt) },
+                        label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("vacancy_filter_$opt")
                     )
-                )
+                }
+            } else {
+                items(categories) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { viewModel.setCategoryFilter(cat) },
+                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
             }
         }
 
-        // Section Tabs: Vaknieuws | Themadossiers | Archiefbronnen
-        TabRow(
+        // Section Tabs with ScrollableTabRow (never wraps words onto second line)
+        ScrollableTabRow(
             selectedTabIndex = selectedTab,
+            edgePadding = 16.dp,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary
         ) {
@@ -172,6 +269,8 @@ fun DiscoveryScreen(
                     text = {
                         Text(
                             text = title,
+                            maxLines = 1,
+                            softWrap = false,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal
                             )
@@ -190,11 +289,13 @@ fun DiscoveryScreen(
                     EmptyResultsView(query = searchQuery)
                 } else {
                     LazyColumn(
+                        state = newsListState,
                         contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .adaptiveScroll(newsListState, coroutineScope)
                     ) {
                         items(filteredNews, key = { it.id }) { newsItem ->
                             NewsCard(
@@ -214,17 +315,19 @@ fun DiscoveryScreen(
                     EmptyResultsView(query = searchQuery)
                 } else {
                     LazyColumn(
+                        state = dossiersListState,
                         contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .adaptiveScroll(dossiersListState, coroutineScope)
                     ) {
                         items(filteredDossiers, key = { it.id }) { dossier ->
                             val isSaved = savedIds.contains(dossier.id)
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                                 border = CardDefaults.outlinedCardBorder(),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
@@ -293,12 +396,73 @@ fun DiscoveryScreen(
             2 -> {
                 // Archive Catalogs tab
                 LazyColumn(
+                    state = recordsListState,
                     contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .adaptiveScroll(recordsListState, coroutineScope)
                 ) {
+                    // Dedicated Feature Banner for Erfgoedgids & RHC's
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            border = CardDefaults.outlinedCardBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showHeritageModal = true }
+                                .testTag("banner_open_heritage_guide")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccountBalance,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "Erfgoedgids & RHC's",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Gids van Nederlandse archiefinstellingen & Regionaal Historische Centra",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Open erfgoedgids",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
                     // Mandatory Disclaimer per project plan:
                     // "De app vervangt de oorspronkelijke catalogus niet. Toon de instelling en blijvende link bij elk archiefresultaat."
                     item {
@@ -352,7 +516,80 @@ fun DiscoveryScreen(
                     }
                 }
             }
+
+            3 -> {
+                // Vacatures & Stages tab
+                if (filteredVacancies.isEmpty()) {
+                    EmptyResultsView(query = searchQuery)
+                } else {
+                    LazyColumn(
+                        state = vacanciesListState,
+                        contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .adaptiveScroll(vacanciesListState, coroutineScope)
+                            .testTag("vacancies_list")
+                    ) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                border = CardDefaults.outlinedCardBorder(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Work,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Archief- & Erfgoedvacatures (Nederland)",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Geverifieerde banen en stages bij het Nationaal Archief, RHC's, universiteitsbibliotheken en erfgoedinstellingen.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        items(filteredVacancies, key = { it.id }) { vacancy ->
+                            val isSaved = savedIds.contains(vacancy.id)
+                            VacancyCard(
+                                vacancy = vacancy,
+                                isSaved = isSaved,
+                                onToggleSave = { viewModel.toggleSaveVacancy(vacancy, isSaved) },
+                                onClick = { viewModel.selectVacancyItem(vacancy) }
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showHeritageModal) {
+        HeritageDirectoryModal(
+            organizations = heritageOrgs,
+            selectedProvince = selectedProvince,
+            onProvinceSelect = { viewModel.setHeritageProvinceFilter(it) },
+            onDismiss = { showHeritageModal = false }
+        )
     }
 }
 
@@ -365,7 +602,7 @@ fun ArchiveRecordCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         border = CardDefaults.outlinedCardBorder(),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
@@ -493,7 +730,7 @@ fun EmptyResultsView(query: String) {
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = if (query.isNotBlank()) "Geen resultaten gevonden voor „$query”" else "Geen items gevonden in deze categorie",
+                text = if (query.isNotBlank()) "Geen resultaten gevonden voor „$query”." else "Geen resultaten gevonden in deze categorie.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

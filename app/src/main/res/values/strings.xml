@@ -85,4 +85,10 @@
     <string name="privacy_policy">Privacybeleid &amp; AVG</string>
     <string name="terms_sources">Bronnen &amp; Auteursrechten</string>
     <string name="checklist_title">Pre-launch checklist &amp; Verantwoording</string>
+
+    <!-- Vacancies, Heritage Directory & Admin -->
+    <string name="tab_vacancies">Vacatures</string>
+    <string name="heritage_directory">Erfgoedgids</string>
+    <string name="admin_dashboard">Beheerderspaneel</string>
+    <string name="admin_moderation">Platformbeheer &amp; Moderatie</string>
 </resources>

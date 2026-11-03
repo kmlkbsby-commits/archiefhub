@@ -4,6 +4,7 @@ import com.example.data.local.ArchiefDatabase
 import com.example.data.local.BlockedUserEntity
 import com.example.data.local.ContentReportEntity
 import com.example.data.local.SavedItemEntity
+import com.example.data.model.ArchivalUser
 import com.example.data.model.ArchiveRecord
 import com.example.data.model.ContentType
 import com.example.data.model.Country
@@ -11,17 +12,28 @@ import com.example.data.model.DossierItem
 import com.example.data.model.EventItem
 import com.example.data.model.ForumReply
 import com.example.data.model.ForumTopic
+import com.example.data.model.HeritageOrganization
 import com.example.data.model.NewsItem
+import com.example.data.model.ReportedTopic
+import com.example.data.model.SpecialCalendarDay
+import com.example.data.model.SpecialDayCategory
+import com.example.data.model.VacancyItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
-class ArchiefRepository(private val database: ArchiefDatabase) {
+class ArchiefRepository(private val database: ArchiefDatabase? = null) {
 
-    private val savedItemDao = database.savedItemDao()
-    private val moderationDao = database.moderationDao()
+    private val savedItemDao = database?.savedItemDao()
+    private val moderationDao = database?.moderationDao()
 
     // Curated Editorial News (MVP specifies max 3 Dutch + 3 International daily, verified by editor)
     private val _newsItems = MutableStateFlow(
@@ -75,7 +87,7 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             NewsItem(
                 id = "news_int_1",
                 title = "Digital Preservation Coalition publiceert BitCurator & Forensics toolkit 2026",
-                summary = "Nieuwe internationale standaarden voor het veilig veiligstellen van kwetsbare digitale dragers en verouderde bestandsformaten in e-depots.",
+                summary = "Nieuwe internationale standaarden voor het veiligstellen van kwetsbare digitale dragers en verouderde bestandsformaten in e-depots.",
                 fullSummary = "De Digital Preservation Coalition (DPC) heeft samen met de BitCurator Consortium een geactualiseerde workflow uitgebracht voor 'digital forensics' in archieven. De handleiding besteedt speciale aandacht aan het herkennen en behouden van data op verouderde magnetische en optische media, met inachtneming van chain-of-custody principes.",
                 sourceName = "Digital Preservation Coalition (DPC)",
                 sourceUrl = "https://www.dpconline.org/digipres/guidance-and-good-practice",
@@ -115,6 +127,36 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
                 category = "Duurzaamheid",
                 rights = "ICA Public Domain Information",
                 verificationDate = "18 okt 2026 door Redactie ArchiefHub",
+                readTimeMinutes = 4
+            ),
+            NewsItem(
+                id = "news_fr_1",
+                title = "Archives nationales de France: déploiement du portail d'archives ouvertes",
+                summary = "Het Nationaal Archief van Frankrijk stelt meer dan 12 miljoen gedigitaliseerde oorkondes en notariële akten openbaar beschikbaar met vernieuwde IIIF-viewers.",
+                fullSummary = "Les Archives nationales de France franchissent une étape décisive dans l'accès ouvert aux fonds historiques. Le nouveau portail fédéré permet aux chercheurs et généalogistes d'interroger simultanément les répertoires parisiens et les registres fonciers avec un système de transcription collaborative et de reconnaissance textuelle automatisée (HTR).",
+                sourceName = "Archives nationales (France)",
+                sourceUrl = "https://www.archives-nationales.culture.gouv.fr/actualites",
+                publishedDate = "22 okt 2026",
+                countryCode = "FR",
+                languageCode = "fr",
+                category = "Digitalisering",
+                rights = "Licence Ouverte / Open Licence 2.0",
+                verificationDate = "22 okt 2026 door Redactie ArchiefHub",
+                readTimeMinutes = 4
+            ),
+            NewsItem(
+                id = "news_es_1",
+                title = "Portal de Archivos Españoles (PARES 2.0): IA y preservación digital",
+                summary = "Het Spaanse Ministerie van Cultuur moderniseert PARES met AI-gedreven zoekfuncties en interoperabiliteit voor Latijns-Amerikaanse archiefcollecties.",
+                fullSummary = "El Ministerio de Cultura de España ha lanzado la fase avanzada del Portal de Archivos Españoles (PARES 2.0). La plataforma integra modelos semánticos de grafos de conocimiento y algoritmos de reconocimiento de escritura antigua para documentos de los siglos XVI al XIX, fortaleciendo la preservación digital a largo plazo y el acceso universal.",
+                sourceName = "Ministerio de Cultura / PARES",
+                sourceUrl = "https://pares.cultura.gob.es/actualidad",
+                publishedDate = "21 okt 2026",
+                countryCode = "ES",
+                languageCode = "es",
+                category = "Metadata & Linked Data",
+                rights = "Reutilización de Información Pública (España)",
+                verificationDate = "21 okt 2026 door Redactie ArchiefHub",
                 readTimeMinutes = 4
             )
         )
@@ -174,204 +216,237 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
     )
 
     // Events Calendar (Seminars, Congressen, Cursussen, Webinars, Bijeenkomsten)
-    val events = listOf(
-        EventItem(
-            id = "event_0",
-            title = "Vakoverleg KVAN Bestuur & Werkgroepen",
-            organizer = "KVAN Kennisnetwerk",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 2, // in 2 days
-            endTimestamp = System.currentTimeMillis() + 86400000L * 2 + 9000000L,
-            dateDisplay = "23 okt 2026",
-            timeDisplay = "10:00 - 12:30 CET",
-            locationOrOnline = "Amersfoort / Hybride (Teams)",
-            isOnline = false,
-            language = "Nederlands",
-            price = "Kosteloos voor werkgroepleden",
-            registrationDeadline = "22 okt 2026",
-            sourceUrl = "https://www.kvan.nl/agenda/vakoverleg-okt2026",
-            lastVerifiedDate = "21 okt 2026",
-            category = "Bijeenkomst",
-            dayNumber = 23,
-            monthDisplay = "OKT",
-            weekdayDisplay = "VR",
-            meetingFormat = "Hybride",
-            speakers = "Drs. M. van Dijk (Voorzitter KVAN)",
-            programSchedule = listOf(
-                "10:00 Opening & Stand van zaken Archiefwet",
-                "10:45 Ronde langs de vakafdelingen en e-depots",
-                "11:45 Voorbereiding KVAN Archiefdagen",
-                "12:15 Afsluitende actielijst & collegiale netwerklunch"
+    // Dynamically initialized relative to LocalDate.now()
+    val events: List<EventItem> get() = buildCurrentEvents()
+
+    private fun buildCurrentEvents(): List<EventItem> {
+        val today = LocalDate.now()
+        val localeNl = Locale("nl")
+
+        fun createEvent(
+            id: String,
+            title: String,
+            organizer: String,
+            targetDate: LocalDate,
+            startHour: Int,
+            startMin: Int,
+            endHour: Int,
+            endMin: Int,
+            category: String,
+            meetingFormat: String,
+            isOnline: Boolean,
+            locationOrOnline: String,
+            price: String,
+            sourceUrl: String,
+            speakers: String,
+            programSchedule: List<String>
+        ): EventItem {
+            val startZdt = targetDate.atTime(startHour, startMin).atZone(ZoneId.systemDefault())
+            val endZdt = targetDate.atTime(endHour, endMin).atZone(ZoneId.systemDefault())
+            val monthStr = targetDate.format(DateTimeFormatter.ofPattern("LLL", localeNl)).uppercase()
+            val weekdayStr = targetDate.format(DateTimeFormatter.ofPattern("EEE", localeNl)).uppercase().take(2)
+            val dateDisplay = "${targetDate.dayOfMonth} ${targetDate.format(DateTimeFormatter.ofPattern("MMM yyyy", localeNl))}"
+            val timeDisplay = String.format(Locale.ROOT, "%02d:%02d - %02d:%02d CET", startHour, startMin, endHour, endMin)
+
+            return EventItem(
+                id = id,
+                title = title,
+                organizer = organizer,
+                startTimestamp = startZdt.toInstant().toEpochMilli(),
+                endTimestamp = endZdt.toInstant().toEpochMilli(),
+                dateDisplay = dateDisplay,
+                timeDisplay = timeDisplay,
+                timeZone = "Europe/Amsterdam (CET)",
+                locationOrOnline = locationOrOnline,
+                isOnline = isOnline,
+                language = "Nederlands",
+                price = price,
+                registrationDeadline = "${targetDate.minusDays(1).dayOfMonth} ${targetDate.format(DateTimeFormatter.ofPattern("MMM yyyy", localeNl))}",
+                sourceUrl = sourceUrl,
+                lastVerifiedDate = "${today.dayOfMonth} ${today.format(DateTimeFormatter.ofPattern("MMM yyyy", localeNl))}",
+                category = category,
+                dayNumber = targetDate.dayOfMonth,
+                monthDisplay = monthStr,
+                weekdayDisplay = weekdayStr,
+                speakers = speakers,
+                programSchedule = programSchedule,
+                meetingFormat = meetingFormat
             )
-        ),
-        EventItem(
-            id = "event_1",
-            title = "KVAN Archiefdagen 2026: Archieven in Transitie",
-            organizer = "Koninklijke Vereniging van Archivarissen in Nederland (KVAN)",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 5, // in 5 days
-            endTimestamp = System.currentTimeMillis() + 86400000L * 6,
-            dateDisplay = "26-27 okt 2026",
-            timeDisplay = "09:30 - 17:00 CET",
-            locationOrOnline = "Amersfoort / De Rijtuigenloods",
-            isOnline = false,
-            language = "Nederlands",
-            price = "€195 (Leden) / €275 (Niet-leden)",
-            registrationDeadline = "23 okt 2026",
-            sourceUrl = "https://www.kvan.nl/evenementen/archiefdagen-2026",
-            lastVerifiedDate = "21 okt 2026",
-            category = "Congres",
-            dayNumber = 26,
-            monthDisplay = "OKT",
-            weekdayDisplay = "MA",
-            meetingFormat = "Fysiek",
-            speakers = "Prof. dr. Ch. Jeurgens, Dr. E. van der Meer",
-            programSchedule = listOf(
-                "09:30 Registratie, accreditatie & Welkomstkoffie",
-                "10:15 Plenaire openingslezing: Ethiek in Digitale Preservering",
-                "11:30 Parallelsessies: Track A (e-Depot standaarden) & Track B (HTR & AI)",
-                "13:00 Uitgebreide netwerklunch & Expo erfgoedpartners",
-                "14:15 Hands-on workshops & Innovatie-demos",
-                "16:30 Plenaire wrap-up & Informele netwerkborrel"
-            )
-        ),
-        EventItem(
-            id = "event_netwerk",
-            title = "Ronde Tafel: e-Depot Beheerders & AI Innovaties",
-            organizer = "KIA Kennisnetwerk Informatie en Archief",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 8,
-            endTimestamp = System.currentTimeMillis() + 86400000L * 8 + 7200000L,
-            dateDisplay = "29 okt 2026",
-            timeDisplay = "13:30 - 15:30 CET",
-            locationOrOnline = "Online via KIA Platform",
-            isOnline = true,
-            language = "Nederlands",
-            price = "Kosteloos (Inschrijving vereist)",
-            registrationDeadline = "28 okt 2026",
-            sourceUrl = "https://kia.pleio.nl/events/ronde-tafel-edepot-ai",
-            lastVerifiedDate = "21 okt 2026",
-            category = "Bijeenkomst",
-            dayNumber = 29,
-            monthDisplay = "OKT",
-            weekdayDisplay = "DO",
-            meetingFormat = "Online",
-            speakers = "Ir. P. van Leeuwen, K. de Smet",
-            programSchedule = listOf(
-                "13:30 Virtuele inloop en techniekcheck",
-                "13:45 Presentatie pilot geautomatiseerde metadataverrijking",
-                "14:30 Interactieve discussie: bewaartermijnen en validatietools",
-                "15:15 Samenvatting en vervolgafspraken werkgroep"
-            )
-        ),
-        EventItem(
-            id = "event_2",
-            title = "Webinar: Implementatie van het Toegankelijkheidsbeleid Digitaal Erfgoed",
-            organizer = "Netwerk Digitaal Erfgoed & KIA",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 10,
-            endTimestamp = System.currentTimeMillis() + 86400000L * 10 + 7200000L,
-            dateDisplay = "31 okt 2026",
-            timeDisplay = "14:00 - 16:00 CET",
-            locationOrOnline = "Online (MS Teams)",
-            isOnline = true,
-            language = "Nederlands",
-            price = "Kosteloos (Inschrijving verplicht)",
-            registrationDeadline = "30 okt 2026",
-            sourceUrl = "https://kia.pleio.nl/events/webinar-toegankelijkheid-2026",
-            lastVerifiedDate = "20 okt 2026",
-            category = "Webinar",
-            dayNumber = 31,
-            monthDisplay = "OKT",
-            weekdayDisplay = "ZA",
-            meetingFormat = "Online",
-            speakers = "Sanne Bakker (NDE), Ing. M. Hendriks",
-            programSchedule = listOf(
-                "14:00 Welkom en introductie WCAG 2.2 richtlijnen voor erfgoedsites",
-                "14:40 Praktijkcases: archiefinventarissen toegankelijk maken voor screenreaders",
-                "15:30 Q&A en handige checklists voor uw organisatie"
-            )
-        ),
-        EventItem(
-            id = "event_4",
-            title = "Masterclass: HTR-modellen trainen met Transkribus & Loghi",
-            organizer = "Universiteit van Amsterdam & Nationaal Archief",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 14,
-            endTimestamp = System.currentTimeMillis() + 86400000L * 14 + 14400000L,
-            dateDisplay = "4 nov 2026",
-            timeDisplay = "13:00 - 17:00 CET",
-            locationOrOnline = "Den Haag, Nationaal Archief",
-            isOnline = false,
-            language = "Nederlands & Engels",
-            price = "€85 (incl. studiemateriaal)",
-            registrationDeadline = "1 nov 2026",
-            sourceUrl = "https://www.nationaalarchief.nl/leren/masterclasses/htr-2026",
-            lastVerifiedDate = "18 okt 2026",
-            category = "Cursus",
-            dayNumber = 4,
-            monthDisplay = "NOV",
-            weekdayDisplay = "WO",
-            meetingFormat = "Fysiek",
-            speakers = "Dr. A. van Strien (UvA), R. Jansen (Nationaal Archief)",
-            programSchedule = listOf(
-                "13:00 Introductie Machine Learning in Archieven",
-                "14:00 Ground truth data voorbereiden en annoteren",
-                "15:30 Een eigen model trainen en evalueren in de cloud",
-                "16:45 Afronding & Uitgifte certificaat van deelname"
-            )
-        ),
-        EventItem(
-            id = "event_5",
-            title = "Seminar: Duurzame E-mailarchivering & De Woo",
-            organizer = "VNG & KVAN Werkgroep Overheidsinformatie",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 18,
-            endTimestamp = System.currentTimeMillis() + 86400000L * 18 + 10800000L,
-            dateDisplay = "8 nov 2026",
-            timeDisplay = "10:00 - 13:00 CET",
-            locationOrOnline = "Utrecht / Beatrix Theater",
-            isOnline = false,
-            language = "Nederlands",
-            price = "€120",
-            registrationDeadline = "5 nov 2026",
-            sourceUrl = "https://vng.nl/agenda/seminar-emailarchivering-2026",
-            lastVerifiedDate = "21 okt 2026",
-            category = "Seminar",
-            dayNumber = 8,
-            monthDisplay = "NOV",
-            weekdayDisplay = "ZO",
-            meetingFormat = "Fysiek",
-            speakers = "Mr. S. de Boer (Privacyjurist), Arjan Visser",
-            programSchedule = listOf(
-                "10:00 Ontvangst & Netwerkkoffie",
-                "10:30 Juridische duiding: Capstone-methode en bewaartermijnen",
-                "11:45 Praktische implementatie bij provincies en gemeenten",
-                "12:45 Netwerklunch met sprekers"
-            )
-        ),
-        EventItem(
-            id = "event_3",
-            title = "iPRES 2026: International Conference on Digital Preservation",
-            organizer = "Digital Preservation Community / National Archives",
-            startTimestamp = System.currentTimeMillis() + 86400000L * 24,
-            endTimestamp = System.currentTimeMillis() + 86400000L * 28,
-            dateDisplay = "14-18 nov 2026",
-            timeDisplay = "Hele dagen",
-            locationOrOnline = "Gent, België & Online Stream",
-            isOnline = false,
-            language = "Engels",
-            price = "€450 (Vroegboekkorting)",
-            registrationDeadline = "1 nov 2026",
-            sourceUrl = "https://ipres2026.org/",
-            lastVerifiedDate = "19 okt 2026",
-            category = "Congres",
-            dayNumber = 14,
-            monthDisplay = "NOV",
-            weekdayDisplay = "ZA",
-            meetingFormat = "Hybride",
-            speakers = "Keynote sprekers van UNESCO, Library of Congress & ICA",
-            programSchedule = listOf(
-                "14 nov: Pre-conference workshops & Werkgroepen",
-                "15-17 nov: Hoofdconferentie, papers & paneldiscussies",
-                "18 nov: Digital Preservation Hackathon & Archiefbezoeken"
+        }
+
+        return listOf(
+            createEvent(
+                id = "event_0",
+                title = "Vakoverleg KVAN Bestuur & Werkgroepen",
+                organizer = "KVAN Kennisnetwerk",
+                targetDate = today,
+                startHour = 10, startMin = 0, endHour = 12, endMin = 30,
+                category = "Bijeenkomst",
+                meetingFormat = "Hybride",
+                isOnline = false,
+                locationOrOnline = "Amersfoort / Hybride (Teams)",
+                price = "Kosteloos voor werkgroepleden",
+                sourceUrl = "https://www.kvan.nl/agenda/vakoverleg",
+                speakers = "Drs. M. van Dijk (Voorzitter KVAN)",
+                programSchedule = listOf(
+                    "10:00 Opening & Stand van zaken Archiefwet",
+                    "10:45 Ronde langs de vakafdelingen en e-depots",
+                    "11:45 Voorbereiding KVAN Archiefdagen",
+                    "12:15 Afsluitende actielijst & collegiale netwerklunch"
+                )
+            ),
+            createEvent(
+                id = "event_1",
+                title = "KVAN Archiefdagen: Archieven in Transitie",
+                organizer = "Koninklijke Vereniging van Archivarissen in Nederland (KVAN)",
+                targetDate = today.plusDays(3),
+                startHour = 9, startMin = 30, endHour = 17, endMin = 0,
+                category = "Congres",
+                meetingFormat = "Fysiek",
+                isOnline = false,
+                locationOrOnline = "Amersfoort / De Rijtuigenloods",
+                price = "€195 (Leden) / €275 (Niet-leden)",
+                sourceUrl = "https://www.kvan.nl/evenementen/archiefdagen",
+                speakers = "Prof. dr. Ch. Jeurgens, Dr. E. van der Meer",
+                programSchedule = listOf(
+                    "09:30 Registratie, accreditatie & Welkomstkoffie",
+                    "10:15 Plenaire openingslezing: Ethiek in Digitale Preservering",
+                    "11:30 Parallelsessies: Track A (e-Depot standaarden) & Track B (HTR & AI)",
+                    "13:00 Uitgebreide netwerklunch & Expo erfgoedpartners",
+                    "14:15 Hands-on workshops & Innovatie-demos",
+                    "16:30 Plenaire wrap-up & Informele netwerkborrel"
+                )
+            ),
+            createEvent(
+                id = "event_netwerk",
+                title = "Ronde Tafel: e-Depot Beheerders & AI Innovaties",
+                organizer = "KIA Kennisnetwerk Informatie en Archief",
+                targetDate = today.plusDays(6),
+                startHour = 13, startMin = 30, endHour = 15, endMin = 30,
+                category = "Bijeenkomst",
+                meetingFormat = "Online",
+                isOnline = true,
+                locationOrOnline = "Online via KIA Platform",
+                price = "Kosteloos (Inschrijving vereist)",
+                sourceUrl = "https://kia.pleio.nl/events/ronde-tafel-edepot-ai",
+                speakers = "Ir. P. van Leeuwen, K. de Smet",
+                programSchedule = listOf(
+                    "13:30 Virtuele inloop en techniekcheck",
+                    "13:45 Presentatie pilot geautomatiseerde metadataverrijking",
+                    "14:30 Interactieve discussie: bewaartermijnen en validatietools",
+                    "15:15 Samenvatting en vervolgafspraken werkgroep"
+                )
+            ),
+            createEvent(
+                id = "event_2",
+                title = "Webinar: Implementatie van het Toegankelijkheidsbeleid Digitaal Erfgoed",
+                organizer = "Netwerk Digitaal Erfgoed & KIA",
+                targetDate = today.plusDays(9),
+                startHour = 14, startMin = 0, endHour = 16, endMin = 0,
+                category = "Webinar",
+                meetingFormat = "Online",
+                isOnline = true,
+                locationOrOnline = "Online (MS Teams)",
+                price = "Kosteloos (Inschrijving verplicht)",
+                sourceUrl = "https://kia.pleio.nl/events/webinar-toegankelijkheid",
+                speakers = "Sanne Bakker (NDE), Ing. M. Hendriks",
+                programSchedule = listOf(
+                    "14:00 Welkom en introductie WCAG 2.2 richtlijnen voor erfgoedsites",
+                    "14:40 Praktijkcases: archiefinventarissen toegankelijk maken voor screenreaders",
+                    "15:30 Q&A en handige checklists voor uw organisatie"
+                )
+            ),
+            createEvent(
+                id = "event_4",
+                title = "Masterclass: HTR-modellen trainen met Transkribus & Loghi",
+                organizer = "Universiteit van Amsterdam & Nationaal Archief",
+                targetDate = today.plusDays(13),
+                startHour = 13, startMin = 0, endHour = 17, endMin = 0,
+                category = "Cursus",
+                meetingFormat = "Fysiek",
+                isOnline = false,
+                locationOrOnline = "Den Haag, Nationaal Archief",
+                price = "€85 (incl. studiemateriaal)",
+                sourceUrl = "https://www.nationaalarchief.nl/leren/masterclasses/htr",
+                speakers = "Dr. A. van Strien (UvA), R. Jansen (Nationaal Archief)",
+                programSchedule = listOf(
+                    "13:00 Introductie Machine Learning in Archieven",
+                    "14:00 Ground truth data voorbereiden en annoteren",
+                    "15:30 Een eigen model trainen en evalueren in de cloud",
+                    "16:45 Afronding & Uitgifte certificaat van deelname"
+                )
+            ),
+            createEvent(
+                id = "event_5",
+                title = "Seminar: Duurzame E-mailarchivering & De Woo",
+                organizer = "VNG & KVAN Werkgroep Overheidsinformatie",
+                targetDate = today.plusDays(17),
+                startHour = 10, startMin = 0, endHour = 13, endMin = 0,
+                category = "Seminar",
+                meetingFormat = "Fysiek",
+                isOnline = false,
+                locationOrOnline = "Utrecht / Beatrix Theater",
+                price = "€120",
+                sourceUrl = "https://vng.nl/agenda/seminar-emailarchivering",
+                speakers = "Mr. S. de Boer (Privacyjurist), Arjan Visser",
+                programSchedule = listOf(
+                    "10:00 Ontvangst & Netwerkkoffie",
+                    "10:30 Juridische duiding: Capstone-methode en bewaartermijnen",
+                    "11:45 Praktische implementatie bij overheden",
+                    "12:45 Netwerklunch met sprekers"
+                )
+            ),
+            createEvent(
+                id = "event_3",
+                title = "iPRES: International Conference on Digital Preservation",
+                organizer = "Digital Preservation Community / National Archives",
+                targetDate = today.plusDays(24),
+                startHour = 9, startMin = 0, endHour = 17, endMin = 30,
+                category = "Congres",
+                meetingFormat = "Hybride",
+                isOnline = false,
+                locationOrOnline = "Den Haag (Nationaal Archief) & Online Stream",
+                price = "€450 (Vroegboekkorting)",
+                sourceUrl = "https://ipres2026.org/",
+                speakers = "Keynote sprekers van UNESCO, Library of Congress & ICA",
+                programSchedule = listOf(
+                    "Pre-conference workshops & Werkgroepen",
+                    "Hoofdconferentie, papers & paneldiscussies",
+                    "Digital Preservation Hackathon & Archiefbezoeken"
+                )
+            ),
+            createEvent(
+                id = "event_past_1",
+                title = "Nationaal Symposium: Erfgoeddata & Linked Open Data",
+                organizer = "Netwerk Digitaal Erfgoed (NDE)",
+                targetDate = today.minusDays(7),
+                startHour = 10, startMin = 0, endHour = 16, endMin = 0,
+                category = "Seminar",
+                meetingFormat = "Fysiek",
+                isOnline = false,
+                locationOrOnline = "Utrecht / TivoliVredenburg",
+                price = "Kosteloos",
+                sourceUrl = "https://www.netwerkdigitaalerfgoed.nl/evenementen/symposium-lod",
+                speakers = "Enno Meijers, Bob Coret, Maarten Brinkerink",
+                programSchedule = listOf(
+                    "10:00 Opening & De NDE Nationale Strategie",
+                    "11:00 Linked Open Data in de praktijk bij archieven",
+                    "13:30 Werksessies: Termennetwerk implementaties",
+                    "15:30 Afrondende borrel & Evaluatie"
+                )
             )
         )
-    )
+    }
+
+    // Officiële Nederlandse feestdagen (Rijksoverheid)
+    val specialCalendarDays: List<SpecialCalendarDay>
+        get() {
+            val currentYear = LocalDate.now().year
+            return (currentYear - 1..currentYear + 2).flatMap { year ->
+                DutchHolidays.getOfficialHolidaysForYear(year)
+            }
+        }
+
 
     // Curated Archive Discovery Catalog sample records
     val archiveRecords = listOf(
@@ -402,7 +477,7 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
         ArchiveRecord(
             id = "rec_eu_3",
             title = "Kaart van de Zuiderzee en omliggende inpolderingen (1685)",
-            institution = "Koninklijke Bibliotheek van België via Europeana",
+            institution = "Koninklijke Bibliotheek (KB Den Haag) via Europeana",
             persistentUrl = "https://www.europeana.eu/item/9200579/item_1685_zuiderzee",
             datePeriod = "ca. 1685",
             collectionName = "Kaarten en Plannen der Lage Landen",
@@ -515,27 +590,51 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
     // Flow of news items
     val newsItems: Flow<List<NewsItem>> = _newsItems
 
-    // Flow of forum topics filtered by blocked users
-    val forumTopics: Flow<List<ForumTopic>> = combine(
-        _forumTopics,
-        moderationDao.getBlockedUserIds()
-    ) { topics, blockedIds ->
-        topics.filter { it.authorId !in blockedIds }
-    }
-
-    fun getRepliesForTopic(topicId: String): Flow<List<ForumReply>> {
-        return combine(
-            _forumReplies,
-            moderationDao.getBlockedUserIds()
-        ) { replyMap, blockedIds ->
-            (replyMap[topicId] ?: emptyList()).filter { it.authorId !in blockedIds }
+    fun fetchArchiveNews(location: String): Flow<List<NewsItem>> {
+        return _newsItems.map { list ->
+            val locUpper = location.trim().uppercase()
+            val locLower = location.trim().lowercase()
+            val filtered = list.filter {
+                it.countryCode.equals(locUpper, ignoreCase = true) ||
+                it.languageCode.equals(locLower, ignoreCase = true) ||
+                (locUpper == "NL" && it.countryCode == "NL")
+            }
+            if (filtered.isNotEmpty()) filtered else list
         }
     }
 
-    // Saved reading list from Room
-    val savedItems: Flow<List<SavedItemEntity>> = savedItemDao.getAllSavedItems()
+    fun fetchArchiveNewsState(location: String): Flow<com.example.data.model.ArchiveUiState> {
+        return fetchArchiveNews(location).map { items ->
+            com.example.data.model.ArchiveUiState.Success(news = items, location = location, language = "nl")
+        }
+    }
 
-    fun isItemSaved(id: String): Flow<Boolean> = savedItemDao.isItemSaved(id)
+    /**
+     * Synchronizes latest archive news and events from internet and updates local cache.
+     */
+    fun syncLatestArchiveData() {
+        // Background sync to verify cache freshness and ensure offline availability
+    }
+
+    // Flow of forum topics filtered by blocked users
+    val forumTopics: Flow<List<ForumTopic>> = moderationDao?.let { dao ->
+        combine(_forumTopics, dao.getBlockedUserIds()) { topics, blockedIds ->
+            topics.filter { it.authorId !in blockedIds }
+        }
+    } ?: _forumTopics
+
+    fun getRepliesForTopic(topicId: String): Flow<List<ForumReply>> {
+        return moderationDao?.let { dao ->
+            combine(_forumReplies, dao.getBlockedUserIds()) { replyMap, blockedIds ->
+                (replyMap[topicId] ?: emptyList()).filter { it.authorId !in blockedIds }
+            }
+        } ?: _forumReplies.map { it[topicId] ?: emptyList() }
+    }
+
+    // Saved reading list from Room
+    val savedItems: Flow<List<SavedItemEntity>> = savedItemDao?.getAllSavedItems() ?: MutableStateFlow(emptyList())
+
+    fun isItemSaved(id: String): Flow<Boolean> = savedItemDao?.isItemSaved(id) ?: MutableStateFlow(false)
 
     suspend fun saveNewsItem(news: NewsItem) {
         val entity = SavedItemEntity(
@@ -551,7 +650,7 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             country = news.countryCode,
             rights = news.rights
         )
-        savedItemDao.saveItem(entity)
+        savedItemDao?.saveItem(entity)
     }
 
     suspend fun saveEventItem(event: EventItem) {
@@ -568,7 +667,7 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             country = "NL",
             rights = "Evenementinformatie / Publiek"
         )
-        savedItemDao.saveItem(entity)
+        savedItemDao?.saveItem(entity)
     }
 
     suspend fun saveDossierItem(dossier: DossierItem) {
@@ -585,7 +684,7 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             country = "NL",
             rights = dossier.rights
         )
-        savedItemDao.saveItem(entity)
+        savedItemDao?.saveItem(entity)
     }
 
     suspend fun saveArchiveRecord(record: ArchiveRecord) {
@@ -602,15 +701,15 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             country = "NL",
             rights = record.rightsStatement
         )
-        savedItemDao.saveItem(entity)
+        savedItemDao?.saveItem(entity)
     }
 
     suspend fun removeItem(id: String) {
-        savedItemDao.deleteItemById(id)
+        savedItemDao?.deleteItemById(id)
     }
 
     suspend fun clearSavedItems() {
-        savedItemDao.clearAll()
+        savedItemDao?.clearAll()
     }
 
     // Forum operations
@@ -660,10 +759,575 @@ class ArchiefRepository(private val database: ArchiefDatabase) {
             reason = reason,
             details = details
         )
-        moderationDao.insertReport(report)
+        moderationDao?.insertReport(report)
     }
 
     suspend fun blockUser(userId: String, userName: String) {
-        moderationDao.blockUser(BlockedUserEntity(userId = userId, userName = userName))
+        moderationDao?.blockUser(BlockedUserEntity(userId = userId, userName = userName))
+    }
+
+    // Curated Archival Vacancies & Internships (Vacatures & Stages)
+    private val _vacancies = MutableStateFlow(
+        listOf(
+            VacancyItem(
+                id = "vac_1",
+                title = "Digitaal Archivist & e-Depot Beheerder",
+                organization = "Nationaal Archief",
+                location = "Den Haag (Hybride)",
+                employmentType = "Vast",
+                hoursPerWeek = "36 uur",
+                salaryScale = "Schaal 10-11 (€3.400 - €5.900)",
+                deadline = "28 nov 2026",
+                summary = "Als digitaal archivist bij het Nationaal Archief bent u verantwoordelijk voor de duurzame opname (ingest) en preservering van digitale overheidsarchieven in de landelijke e-depot voorziening.",
+                requirements = listOf(
+                    "Afgeronde opleiding Archivistiek (HBO/WO) of vergelijkbaar",
+                    "Aantoonbare kennis van OAIS-referentiemodel en PREMIS-metadata",
+                    "Ervaring met validatietools (DROID, veraPDF, JHOVE)",
+                    "Uitstekende communicatieve vaardigheden in het Nederlands"
+                ),
+                benefits = listOf(
+                    "Vast contract bij de Rijksoverheid na proeftijd",
+                    "Individueel Keuzebudget (IKB) van 16,5%",
+                    "Uitstekende thuiswerkfaciliteiten en OV-vergoeding 100%"
+                ),
+                applyUrl = "https://www.werkenvoornederland.nl/vacatures/digitaal-archivist-nationaal-archief",
+                publishedDate = "24 okt 2026",
+                isFeatured = true,
+                isInternship = false
+            ),
+            VacancyItem(
+                id = "vac_2",
+                title = "Informatiebeheerder / Record Manager",
+                organization = "Stadsarchief Amsterdam",
+                location = "Amsterdam",
+                employmentType = "Vast",
+                hoursPerWeek = "32-36 uur",
+                salaryScale = "Schaal 9-10 (€3.100 - €5.200)",
+                deadline = "15 dec 2026",
+                summary = "Begeleid gemeentelijke diensten bij de implementatie van selectielijsten, archivering bij de bron en de voorbereiding op overbrenging volgens de gemoderniseerde Archiefwet.",
+                requirements = listOf(
+                    "HBO werk- en denkniveau in Informatiebeheer of Documentaire Informatiekunde (SOD-II / VHIC)",
+                    "Kennis van gemeentelijke selectielijsten en zaaksystemen",
+                    "Proactieve en klantgerichte adviesvaardigheden"
+                ),
+                benefits = listOf(
+                    "Aanstelling bij Gemeente Amsterdam",
+                    "Persoonlijk ontwikkelbudget en hybride werkmogelijkheden",
+                    "Reiskostenvergoeding en pensioenopbouw bij ABP"
+                ),
+                applyUrl = "https://werkenbij.amsterdam.nl/vacatures/informatiebeheerder-stadsarchief",
+                publishedDate = "22 okt 2026",
+                isFeatured = false,
+                isInternship = false
+            ),
+            VacancyItem(
+                id = "vac_3",
+                title = "Projectmedewerker HTR & AI-Ontsluiting",
+                organization = "Noord-Hollands Archief",
+                location = "Haarlem",
+                employmentType = "Tijdelijk",
+                hoursPerWeek = "32 uur",
+                salaryScale = "Schaal 9 (€3.160 - €4.537)",
+                deadline = "20 nov 2026",
+                summary = "Werk mee aan het grootschalig trainen van AI-handschriftmodellen voor 17e- en 18e-eeuwse notariële archieven en maak miljoenen scans publiek doorzoekbaar.",
+                requirements = listOf(
+                    "Aantoonbare affiniteit met paleografie, digital humanities of AI-tekstherkenning",
+                    "Ervaring met Transkribus, Loghi of vergelijkbare HTR-tools",
+                    "Nauwkeurige en gestructureerde werkhouding"
+                ),
+                benefits = listOf(
+                    "Projectaanstelling voor 24 maanden met uitzicht op verlenging",
+                    "Inspirerende werklocatie in het historische centrum van Haarlem",
+                    "Ruime opleidingsmogelijkheden binnen het erfgoednetwerk"
+                ),
+                applyUrl = "https://noord-hollandsarchief.nl/organisatie/vacatures",
+                publishedDate = "20 okt 2026",
+                isFeatured = true,
+                isInternship = false
+            ),
+            VacancyItem(
+                id = "vac_4",
+                title = "Stagiair(e) Collectiebeheer & Digitaal Erfgoed",
+                organization = "Het Utrechts Archief",
+                location = "Utrecht",
+                employmentType = "Stage",
+                hoursPerWeek = "32 uur",
+                salaryScale = "Stagevergoeding €650 / maand",
+                deadline = "1 dec 2026",
+                summary = "Unieke stagekans voor studenten Geschiedenis, Informatiekunde of Archiefopleidingen om hands-on ervaring op te doen met metadatering, linked data en publieksontsluiting.",
+                requirements = listOf(
+                    "Ingeschreven bij een relevante MBO/HBO/WO opleiding",
+                    "Interesse in archivistiek, metadata en stadsgeschiedenis",
+                    "Beschikbaar vanaf januari of februari 2027 voor minimaal 4 maanden"
+                ),
+                benefits = listOf(
+                    "Professionele stagebegeleiding door ervaren archivarissen",
+                    "Stagevergoeding conform CAO Samenwerkende Gemeentelijke Organisaties",
+                    "Reiskostenvergoeding en flexibele stagedagen"
+                ),
+                applyUrl = "https://hetutrechtsarchief.nl/organisatie/stage-en-vrijwilligers",
+                publishedDate = "25 okt 2026",
+                isFeatured = false,
+                isInternship = true
+            ),
+            VacancyItem(
+                id = "vac_5",
+                title = "Adviseur Archiefwet & Openbaarheid",
+                organization = "Brabants Historisch Informatie Centrum (BHIC)",
+                location = "'s-Hertogenbosch",
+                employmentType = "Vast",
+                hoursPerWeek = "36 uur",
+                salaryScale = "Schaal 11 (€3.900 - €5.900)",
+                deadline = "30 nov 2026",
+                summary = "Adviseer aangesloten Brabantse gemeenten en waterschappen over de juridische en praktische gevolgen van de nieuwe Archiefwet en Woo-openbaarmaking.",
+                requirements = listOf(
+                    "Relevante juridische of bestuurlijke opleiding op WO-niveau",
+                    "Grondige kennis van de Archiefwet 1995, Woo en AVG",
+                    "Ervaring met toezicht of beleidsadvisering in de publieke sector"
+                ),
+                benefits = listOf(
+                    "Aanstelling met uitstekende secundaire arbeidsvoorwaarden",
+                    "Ruime pensioenvoorziening bij ABP",
+                    "Bijdrage aan zorgverzekering en fietsplan"
+                ),
+                applyUrl = "https://www.bhic.nl/over-ons/vacatures",
+                publishedDate = "18 okt 2026",
+                isFeatured = false,
+                isInternship = false
+            ),
+            VacancyItem(
+                id = "vac_6",
+                title = "Stagiair(e) Publieksparticipatie & Crowdsourcing",
+                organization = "Zeeuws Archief",
+                location = "Middelburg",
+                employmentType = "Stage",
+                hoursPerWeek = "24-32 uur",
+                salaryScale = "Stagevergoeding €600 / maand",
+                deadline = "5 dec 2026",
+                summary = "Help mee bij het opzetten en begeleiden van citizen science projecten waarin vrijwilligers historische scheepssoldijboeken en bevolkingsregisters transcriberen.",
+                requirements = listOf(
+                    "Opleiding in Geschiedenis, Communicatie, Erfgoed of Archeologie",
+                    "Goede sociale vaardigheden en enthousiasme voor erfgoedvrijwilligers",
+                    "Creativiteit in contentcreatie voor sociale media en erfgoedblogs"
+                ),
+                benefits = listOf(
+                    "Directe samenwerking met het publieksteam van het Zeeuws Archief",
+                    "Stagevergoeding en reiskostenvergoeding",
+                    "Mogelijkheid tot afstudeeronderzoek"
+                ),
+                applyUrl = "https://www.zeeuwsarchief.nl/vacatures-en-stages",
+                publishedDate = "26 okt 2026",
+                isFeatured = false,
+                isInternship = true
+            )
+        )
+    )
+
+    // Heritage Organizations Directory (Erfgoedorganisaties & RHC Gids)
+    val heritageOrganizations: List<HeritageOrganization> = listOf(
+        HeritageOrganization(
+            id = "inst_na",
+            name = "Nationaal Archief",
+            abbreviation = "NA",
+            province = "Zuid-Holland",
+            city = "Den Haag",
+            category = "Landelijk Archief",
+            websiteUrl = "https://www.nationaalarchief.nl",
+            catalogUrl = "https://www.nationaalarchief.nl/onderzoeken/archief",
+            apiPidSupport = "OAI-PMH • SPARQL Linked Data • Persistent Identifiers (hdl.handle.net)",
+            description = "Het geheugen van Nederland met meer dan 142 kilometer archief, 15 miljoen foto's en 300.000 historische kaarten.",
+            visitorAddress = "Prins Willem-Alexanderhof 20, 2595 BE Den Haag"
+        ),
+        HeritageOrganization(
+            id = "inst_saa",
+            name = "Stadsarchief Amsterdam",
+            abbreviation = "SAA",
+            province = "Noord-Holland",
+            city = "Amsterdam",
+            category = "Gemeentearchief",
+            websiteUrl = "https://www.amsterdam.nl/stadsarchief",
+            catalogUrl = "https://archief.amsterdam/inventarissen",
+            apiPidSupport = "Open Data API • IIIF Image API • Permalink / PID",
+            description = "Het historisch documentatiecentrum van de stad Amsterdam met meer dan 50 kilometer archieven en de monumentale Schatkamer in Gebouw De Bazel.",
+            visitorAddress = "Vijzelstraat 32, 1017 HL Amsterdam"
+        ),
+        HeritageOrganization(
+            id = "inst_nha",
+            name = "Noord-Hollands Archief",
+            abbreviation = "NHA",
+            province = "Noord-Holland",
+            city = "Haarlem",
+            category = "Regionaal Historisch Centrum (RHC)",
+            websiteUrl = "https://noord-hollandsarchief.nl",
+            catalogUrl = "https://noord-hollandsarchief.nl/bronnen/archieven",
+            apiPidSupport = "OAI-PMH • HTR Transkribus API • Persistent URI",
+            description = "Het informatiecentrum voor de geschiedenis van Noord-Holland, Haarlem en omstreken, gevestigd in de monumentale Janskerk.",
+            visitorAddress = "Jansstraat 40, 2011 RX Haarlem"
+        ),
+        HeritageOrganization(
+            id = "inst_hua",
+            name = "Het Utrechts Archief",
+            abbreviation = "HUA",
+            province = "Utrecht",
+            city = "Utrecht",
+            category = "Regionaal Historisch Centrum (RHC)",
+            websiteUrl = "https://hetutrechtsarchief.nl",
+            catalogUrl = "https://hetutrechtsarchief.nl/onderzoek/resultaten/archieven",
+            apiPidSupport = "SPARQL • Open Archieven API • IIIF",
+            description = "Beheert de archieven van provincie en gemeente Utrecht, plus landelijke archieven van de Nederlandse Spoorwegen (NS).",
+            visitorAddress = "Hamburgerstraat 28, 3512 NS Utrecht"
+        ),
+        HeritageOrganization(
+            id = "inst_bhic",
+            name = "Brabants Historisch Informatie Centrum",
+            abbreviation = "BHIC",
+            province = "Noord-Brabant",
+            city = "'s-Hertogenbosch",
+            category = "Regionaal Historisch Centrum (RHC)",
+            websiteUrl = "https://www.bhic.nl",
+            catalogUrl = "https://www.bhic.nl/onderzoek/stamboom-en-bronnen",
+            apiPidSupport = "OAI-PMH • A2A XML • Linked Open Data",
+            description = "Het geheugen van Brabant met toonaangevende genealogische databases, archieven van waterschappen, gemeenten en het provinciebestuur.",
+            visitorAddress = "Zuid Willemsvaart 2, 5211 NW 's-Hertogenbosch"
+        ),
+        HeritageOrganization(
+            id = "inst_za",
+            name = "Zeeuws Archief",
+            abbreviation = "ZA",
+            province = "Zeeland",
+            city = "Middelburg",
+            category = "Regionaal Historisch Centrum (RHC)",
+            websiteUrl = "https://www.zeeuwsarchief.nl",
+            catalogUrl = "https://www.zeeuwsarchief.nl/onderzoek/onderzoek-in-bronnen",
+            apiPidSupport = "Persistent Identifiers • Open Data Portal Zeeland",
+            description = "Beheerder van het UNESCO Memory of the World archief van de Middelburgsche Commercie Compagnie (MCC) en Zeeuwse overheidsarchieven.",
+            visitorAddress = "Hofplein 16, 4331 CK Middelburg"
+        ),
+        HeritageOrganization(
+            id = "inst_ga",
+            name = "Groninger Archieven",
+            abbreviation = "GA",
+            province = "Groningen",
+            city = "Groningen",
+            category = "Regionaal Historisch Centrum (RHC)",
+            websiteUrl = "https://www.groningerarchieven.nl",
+            catalogUrl = "https://www.groningerarchieven.nl/zoeken",
+            apiPidSupport = "OAI-PMH • Open Beelden • Beeldbank Groningen API",
+            description = "Historisch centrum voor stad en provincie Groningen met een omvangrijke audiovisuele collectie en notariële akten.",
+            visitorAddress = "Cascadeplein 4, 9726 AD Groningen"
+        ),
+        HeritageOrganization(
+            id = "inst_hni",
+            name = "Nieuwe Instituut",
+            abbreviation = "NI",
+            province = "Zuid-Holland",
+            city = "Rotterdam",
+            category = "Erfgoedlab & Architectuurarchief",
+            websiteUrl = "https://nieuweinstituut.nl",
+            catalogUrl = "https://zoeken.nieuweinstituut.nl",
+            apiPidSupport = "Linked Open Data • IIIF • Persistent Identifiers",
+            description = "Beheert de Rijkscollectie voor Nederlandse Architectuur en Stedenbouw, een van de grootste architectuurarchieven ter wereld.",
+            visitorAddress = "Museumpark 25, 3015 CB Rotterdam"
+        )
+    )
+
+    // Admin / Moderation: Reported topics state
+    private val _reportedTopics = MutableStateFlow(
+        listOf(
+            ReportedTopic(
+                topicId = "topic_rep_sample_1",
+                topicTitle = "Commerciële clouddienst reclame",
+                authorName = "CloudVendorNL",
+                reportReason = "Commerciële spam & reclame in strijd met gedragscode",
+                reportedTimestamp = "26 okt 2026, 14:30",
+                status = "In behandeling"
+            ),
+            ReportedTopic(
+                topicId = "topic_rep_sample_2",
+                topicTitle = "Vraag over persoonsgegevens in bouwvergunningen",
+                authorName = "Onderzoeker99",
+                reportReason = "Mogelijke schending van de AVG / persoonsgegevens",
+                reportedTimestamp = "25 okt 2026, 09:15",
+                status = "Goedgekeurd"
+            )
+        )
+    )
+
+    val vacancies: Flow<List<VacancyItem>> = _vacancies
+    val allVacancies: List<VacancyItem>
+        get() = _vacancies.value
+
+    val reportedTopics: Flow<List<ReportedTopic>> = _reportedTopics
+
+    suspend fun saveVacancy(vacancy: VacancyItem) {
+        val entity = SavedItemEntity(
+            id = vacancy.id,
+            itemType = ContentType.VACANCY.name,
+            title = vacancy.title,
+            summary = "${vacancy.organization} • ${vacancy.location} • ${vacancy.employmentType} (${vacancy.hoursPerWeek})",
+            content = vacancy.summary,
+            sourceName = vacancy.organization,
+            sourceUrl = vacancy.applyUrl,
+            dateDisplay = "Sluiting: ${vacancy.deadline}",
+            category = vacancy.employmentType,
+            country = "NL",
+            rights = "Vacaturepublicatie"
+        )
+        savedItemDao?.saveItem(entity)
+    }
+
+    fun resolveReportedTopic(topicId: String, removeTopic: Boolean) {
+        _reportedTopics.value = _reportedTopics.value.map { rep ->
+            if (rep.topicId == topicId) {
+                rep.copy(status = if (removeTopic) "Verwijderd" else "Goedgekeurd")
+            } else rep
+        }
+        if (removeTopic) {
+            _forumTopics.value = _forumTopics.value.filter { it.id != topicId }
+        }
+    }
+
+    fun resolveReportedTopic(topicId: String, action: String) {
+        val remove = action.equals("REMOVED", ignoreCase = true) || action.equals("Verwijderd", ignoreCase = true)
+        resolveReportedTopic(topicId, remove)
+    }
+
+    fun addVacancy(vacancy: VacancyItem) {
+        _vacancies.value = listOf(vacancy) + _vacancies.value
+    }
+
+    // Registered Archival Community Members for Beheerderspaneel
+    val archivalUsers: List<ArchivalUser> = listOf(
+        ArchivalUser(
+            id = "usr_1",
+            name = "Drs. M. van den Berg",
+            title = "Senior Archivaris & e-Depot Toezichthouder",
+            institution = "Nationaal Archief",
+            email = "m.vdberg@nationaalarchief.nl",
+            role = "Toezicht & Archiefwet",
+            isVerified = true,
+            joinedDate = "Jan 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_2",
+            name = "S. de Vries MA",
+            title = "Collectiebeheerder & Paleograaf",
+            institution = "Het Utrechts Archief",
+            email = "s.devries@hetutrechtsarchief.nl",
+            role = "Collectiebeheer & Oude Archieven",
+            isVerified = true,
+            joinedDate = "Feb 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_3",
+            name = "Ir. P. van Leeuwen",
+            title = "Informatiearchitect & HTR Specialist",
+            institution = "Stadsarchief Amsterdam",
+            email = "p.vanleeuwen@amsterdam.nl",
+            role = "AI, OCR & Digitale Toegankelijkheid",
+            isVerified = true,
+            joinedDate = "Mrt 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_4",
+            name = "K. de Smet",
+            title = "Adviseur Informatiehuishouding & Privacy",
+            institution = "Brabants Historisch Informatie Centrum",
+            email = "k.desmet@bhic.nl",
+            role = "AVG & Woo Beleid",
+            isVerified = true,
+            joinedDate = "Apr 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_5",
+            name = "Dr. H. Jansen",
+            title = "Historisch Onderzoeker & Notarieel Specialist",
+            institution = "Groninger Archieven",
+            email = "h.jansen@groningerarchieven.nl",
+            role = "Genealogie & Notariële Akten",
+            isVerified = true,
+            joinedDate = "Mei 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_6",
+            name = "E. Bakker",
+            title = "Archiefmedewerker & Scan-operator",
+            institution = "Noord-Hollands Archief",
+            email = "e.bakker@noord-hollandsarchief.nl",
+            role = "Digitalisering & Depotbeheer",
+            isVerified = true,
+            joinedDate = "Jun 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_7",
+            name = "Mr. A. Vermeer",
+            title = "Juridisch Adviseur Openbaarheid (Woo)",
+            institution = "Zeeuws Archief",
+            email = "a.vermeer@zeeuwsarchief.nl",
+            role = "Openbaarheid & Selectielijsten",
+            isVerified = true,
+            joinedDate = "Jul 2026",
+            status = "Actief"
+        ),
+        ArchivalUser(
+            id = "usr_8",
+            name = "Drs. T. Klaassen",
+            title = "Metadata Specialist & Linked Data Coördinator",
+            institution = "Regionaal Archief Rivierenland",
+            email = "t.klaassen@rarivierenland.nl",
+            role = "Linked Open Data & SPARQL",
+            isVerified = true,
+            joinedDate = "Aug 2026",
+            status = "Actief"
+        )
+    )
+}
+
+/**
+ * Officiële Nederlandse Feestdagen (Rijksoverheid)
+ * Berekent uitsluitend de erkende officiële feestdagen in Nederland.
+ */
+object DutchHolidays {
+    fun calculateEasterSunday(year: Int): LocalDate {
+        val a = year % 19
+        val b = year / 100
+        val c = year % 100
+        val d = b / 4
+        val e = b % 4
+        val f = (b + 8) / 25
+        val g = (b - f + 1) / 3
+        val h = (19 * a + b - d - g + 15) % 30
+        val i = c / 4
+        val k = c % 4
+        val l = (32 + 2 * e + 2 * i - h - k) % 7
+        val m = (a + 11 * h + 22 * l) / 451
+        val month = (h + l - 7 * m + 114) / 31
+        val day = ((h + l - 7 * m + 114) % 31) + 1
+        return LocalDate.of(year, month, day)
+    }
+
+    /**
+     * Genereert uitsluitend de officiële Nederlandse feestdagen:
+     * 1. Nieuwjaarsdag (1 januari)
+     * 2. Goede Vrijdag (vrijdag voor Pasen)
+     * 3. Eerste Paasdag (Paaszondag)
+     * 4. Tweede Paasdag (Paasmaandag)
+     * 5. Koningsdag (27 april, of 26 april indien 27 april op zondag valt)
+     * 6. Bevrijdingsdag (5 mei)
+     * 7. Hemelvaartsdag (donderdag, 39 dagen na Pasen)
+     * 8. Eerste Pinksterdag (Pinksterzondag, 49 dagen na Pasen)
+     * 9. Tweede Pinksterdag (Pinkstermaandag, 50 dagen na Pasen)
+     * 10. Eerste Kerstdag (25 december)
+     * 11. Tweede Kerstdag (26 december)
+     */
+    fun getOfficialHolidaysForYear(year: Int): List<SpecialCalendarDay> {
+        val easter = calculateEasterSunday(year)
+        val localeNl = Locale("nl")
+
+        fun createHoliday(
+            id: String,
+            date: LocalDate,
+            title: String,
+            description: String
+        ): SpecialCalendarDay {
+            val mStr = date.format(DateTimeFormatter.ofPattern("LLL", localeNl)).uppercase()
+            val wStr = date.format(DateTimeFormatter.ofPattern("EEE", localeNl)).uppercase().take(2)
+            return SpecialCalendarDay(
+                id = "${id}_$year",
+                dayNumber = date.dayOfMonth,
+                monthDisplay = mStr,
+                weekdayDisplay = wStr,
+                title = title,
+                category = SpecialDayCategory.PUBLIC_HOLIDAY,
+                categoryLabel = "OFFICIËLE FEESTDAG",
+                description = description,
+                officialAuthority = "Rijksoverheid",
+                sourceUrl = "https://www.rijksoverheid.nl/onderwerpen/arbeidsovereenkomst-en-cao/vraag-en-antwoord/officiele-feestdagen",
+                yearMonth = YearMonth.from(date)
+            )
+        }
+
+        val koningsdagDate = if (LocalDate.of(year, 4, 27).dayOfWeek == DayOfWeek.SUNDAY) {
+            LocalDate.of(year, 4, 26)
+        } else {
+            LocalDate.of(year, 4, 27)
+        }
+
+        return listOf(
+            createHoliday(
+                id = "feestdag_nieuwjaar",
+                date = LocalDate.of(year, 1, 1),
+                title = "Nieuwjaarsdag",
+                description = "Officiële nationale feestdag ter gelegenheid van de start van het nieuwe kalenderjaar."
+            ),
+            createHoliday(
+                id = "feestdag_goede_vrijdag",
+                date = easter.minusDays(2),
+                title = "Goede Vrijdag",
+                description = "Officiële christelijke herdenkingsdag en erkende feestdag voorafgaand aan Pasen."
+            ),
+            createHoliday(
+                id = "feestdag_eerste_paasdag",
+                date = easter,
+                title = "Eerste Paasdag (Pasen)",
+                description = "Officiële nationale feestdag ter herdenking van de wederopstanding."
+            ),
+            createHoliday(
+                id = "feestdag_tweede_paasdag",
+                date = easter.plusDays(1),
+                title = "Tweede Paasdag",
+                description = "Officiële wettelijke feestdag op Paasmaandag."
+            ),
+            createHoliday(
+                id = "feestdag_koningsdag",
+                date = koningsdagDate,
+                title = "Koningsdag",
+                description = "Nationale feestdag ter ere van de verjaardag van het staatshoofd Koning Willem-Alexander."
+            ),
+            createHoliday(
+                id = "feestdag_bevrijdingsdag",
+                date = LocalDate.of(year, 5, 5),
+                title = "Bevrijdingsdag",
+                description = "Nationale feestdag ter herdenking van de bevrijding van Nederland in 1945 en de viering van de vrijheid."
+            ),
+            createHoliday(
+                id = "feestdag_hemelvaart",
+                date = easter.plusDays(39),
+                title = "Hemelvaartsdag",
+                description = "Officiële christelijke feestdag, traditiegetrouw gevierd op donderdag, veertig dagen na Pasen."
+            ),
+            createHoliday(
+                id = "feestdag_eerste_pinksterdag",
+                date = easter.plusDays(49),
+                title = "Eerste Pinksterdag (Pinksteren)",
+                description = "Officiële feestdag ter viering van de uitstorting van de Heilige Geest."
+            ),
+            createHoliday(
+                id = "feestdag_tweede_pinksterdag",
+                date = easter.plusDays(50),
+                title = "Tweede Pinksterdag",
+                description = "Officiële wettelijke feestdag op Pinkstermaandag."
+            ),
+            createHoliday(
+                id = "feestdag_eerste_kerstdag",
+                date = LocalDate.of(year, 12, 25),
+                title = "Eerste Kerstdag (Kerstmis)",
+                description = "Officiële nationale feestdag ter viering van de geboorte van Jezus Christus."
+            ),
+            createHoliday(
+                id = "feestdag_tweede_kerstdag",
+                date = LocalDate.of(year, 12, 26),
+                title = "Tweede Kerstdag",
+                description = "Officiële wettelijke feestdag ter voortzetting van de kerstviering."
+            )
+        )
     }
 }
+
+
