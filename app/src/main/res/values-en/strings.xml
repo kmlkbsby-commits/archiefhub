@@ -24,7 +24,6 @@
     <string name="verified_on">Verified: %s</string>
     <string name="offline_badge">Offline mode — saved content available</string>
     <string name="last_updated">Last updated: %s</string>
-    <string name="demo_content_notice">Editorial sample selection (verified sources)</string>
 
     <!-- Home -->
     <string name="home_curated_title">Selection of the Day</string>

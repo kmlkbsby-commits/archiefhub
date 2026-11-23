@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "saved_items")
 data class SavedItemEntity(
     @PrimaryKey val id: String,
-    val itemType: String, // NEWS, DOSSIER, EVENT, RECORD
+    val itemType: String, // NEWS, DOSSIER, EVENT, RECORD, VACANCY
     val title: String,
     val summary: String,
     val content: String,
@@ -44,6 +44,54 @@ data class ContentReportEntity(
     val details: String,
     val reportedTimestamp: Long = System.currentTimeMillis(),
     val status: String = "PENDING_MODERATION"
+)
+
+@Entity(tableName = "forum_topics")
+data class ForumTopicEntity(
+    @PrimaryKey val id: String,
+    val channelId: String, // nl, int, tech, fr, es, de, uk
+    val title: String,
+    val content: String,
+    val authorName: String,
+    val authorInstitution: String,
+    val authorId: String,
+    val timestamp: String,
+    val repliesCount: Int = 0,
+    val likesCount: Int = 0,
+    val isPinned: Boolean = false,
+    val isDemo: Boolean = false,
+    val createdAtEpoch: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "forum_replies")
+data class ForumReplyEntity(
+    @PrimaryKey val id: String,
+    val topicId: String,
+    val content: String,
+    val authorName: String,
+    val authorInstitution: String,
+    val authorId: String,
+    val timestamp: String,
+    val createdAtEpoch: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "assistant_messages")
+data class AssistantMessageEntity(
+    @PrimaryKey val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val citationsRaw: String = "", // serialized format "title|institution|date|url;;;"
+    val rating: String = "NONE", // NONE, POSITIVE, NEGATIVE
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "recently_viewed")
+data class RecentlyViewedEntity(
+    @PrimaryKey val id: String,
+    val itemType: String, // NEWS, DOSSIER, RECORD, VACANCY, EVENT
+    val title: String,
+    val sourceName: String,
+    val viewedTimestamp: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -80,16 +128,90 @@ interface ModerationDao {
 
     @Query("SELECT * FROM content_reports ORDER BY reportedTimestamp DESC")
     fun getAllReports(): Flow<List<ContentReportEntity>>
+
+    @Query("UPDATE content_reports SET status = :status WHERE id = :id OR targetContentId = :id")
+    suspend fun updateReportStatus(id: String, status: String)
+}
+
+@Dao
+interface ForumDao {
+    @Query("SELECT * FROM forum_topics ORDER BY isPinned DESC, createdAtEpoch DESC")
+    fun getAllTopics(): Flow<List<ForumTopicEntity>>
+
+    @Query("SELECT COUNT(*) FROM forum_topics")
+    suspend fun getTopicsCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTopic(topic: ForumTopicEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTopics(topics: List<ForumTopicEntity>)
+
+    @Query("DELETE FROM forum_topics WHERE id = :id")
+    suspend fun deleteTopicById(id: String)
+
+    @Query("SELECT * FROM forum_replies WHERE topicId = :topicId ORDER BY createdAtEpoch ASC")
+    fun getRepliesForTopic(topicId: String): Flow<List<ForumReplyEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReply(reply: ForumReplyEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReplies(replies: List<ForumReplyEntity>)
+
+    @Query("UPDATE forum_topics SET repliesCount = repliesCount + 1 WHERE id = :topicId")
+    suspend fun incrementReplyCount(topicId: String)
+}
+
+@Dao
+interface AssistantDao {
+    @Query("SELECT * FROM assistant_messages ORDER BY timestamp ASC")
+    fun getAllMessages(): Flow<List<AssistantMessageEntity>>
+
+    @Query("SELECT COUNT(*) FROM assistant_messages")
+    suspend fun getMessageCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(message: AssistantMessageEntity)
+
+    @Query("UPDATE assistant_messages SET rating = :rating WHERE id = :id")
+    suspend fun updateRating(id: String, rating: String)
+
+    @Query("DELETE FROM assistant_messages")
+    suspend fun clearHistory()
+}
+
+@Dao
+interface RecentlyViewedDao {
+    @Query("SELECT * FROM recently_viewed ORDER BY viewedTimestamp DESC LIMIT 12")
+    fun getRecentItems(): Flow<List<RecentlyViewedEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdate(item: RecentlyViewedEntity)
+
+    @Query("DELETE FROM recently_viewed")
+    suspend fun clearAll()
 }
 
 @Database(
-    entities = [SavedItemEntity::class, BlockedUserEntity::class, ContentReportEntity::class],
-    version = 1,
+    entities = [
+        SavedItemEntity::class,
+        BlockedUserEntity::class,
+        ContentReportEntity::class,
+        ForumTopicEntity::class,
+        ForumReplyEntity::class,
+        AssistantMessageEntity::class,
+        RecentlyViewedEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class ArchiefDatabase : RoomDatabase() {
     abstract fun savedItemDao(): SavedItemDao
     abstract fun moderationDao(): ModerationDao
+    abstract fun forumDao(): ForumDao
+    abstract fun assistantDao(): AssistantDao
+    abstract fun recentlyViewedDao(): RecentlyViewedDao
 
     companion object {
         @Volatile

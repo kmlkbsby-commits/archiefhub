@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -49,11 +50,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ArchiveRecord
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
 import com.example.ui.components.ArchiefToastBanner
 import com.example.ui.components.SourceRightsBadge
 import com.example.ui.theme.HeritageGoldDark
+import com.example.util.ShareUtil
 
 @Composable
 fun NewsDetailDialog(
@@ -88,15 +91,39 @@ fun NewsDetailDialog(
                         ),
                         color = HeritageGoldDark
                     )
-                    IconButton(
-                        onClick = onToggleSave,
-                        modifier = Modifier.testTag("btn_detail_save_news")
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                ShareUtil.shareArchiveItem(
+                                    context = context,
+                                    title = newsItem.title,
+                                    sourceName = newsItem.sourceName,
+                                    summary = newsItem.summary,
+                                    url = newsItem.sourceUrl
+                                )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_share_news")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Artikel delen",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleSave,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_detail_save_news")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -317,12 +344,7 @@ fun NewsDetailDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(newsItem.sourceUrl))
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        Log.e("NewsDetailDialog", "Cannot open source URL: ${newsItem.sourceUrl}", e)
-                    }
+                    com.example.util.link.LinkSecurityManager.openSecureCustomTab(context, newsItem.sourceUrl)
                 },
                 modifier = Modifier.testTag("btn_detail_open_source")
             ) {
@@ -363,6 +385,8 @@ fun DossierDetailDialog(
     statusNotice: String? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -392,15 +416,39 @@ fun DossierDetailDialog(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onToggleSave,
-                        modifier = Modifier.testTag("btn_detail_save_dossier")
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                ShareUtil.shareArchiveItem(
+                                    context = context,
+                                    title = dossier.title,
+                                    sourceName = dossier.expertReviewer,
+                                    summary = dossier.subtitle,
+                                    url = "https://www.nationaalarchief.nl/"
+                                )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_share_dossier")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Dossier delen",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleSave,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_detail_save_dossier")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -509,7 +557,19 @@ fun DossierDetailDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
+            Button(
+                onClick = {
+                    com.example.util.link.LinkSecurityManager.openSecureCustomTab(context, "https://www.nationaalarchief.nl/")
+                },
+                modifier = Modifier.testTag("btn_dossier_open_kennisbank")
+            ) {
+                Text("Kennisbank")
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
                 Text(
                     text = "Sluiten",
                     style = MaterialTheme.typography.labelLarge.copy(
@@ -517,6 +577,185 @@ fun DossierDetailDialog(
                         fontSize = 15.sp
                     )
                 )
+            }
+        }
+    )
+}
+
+@Composable
+fun ArchiveRecordDetailModal(
+    record: ArchiveRecord,
+    isSaved: Boolean,
+    onToggleSave: () -> Unit,
+    onOpenLink: () -> Unit,
+    statusNotice: String? = null,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                ArchiefToastBanner(
+                    message = statusNotice,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = record.catalogType.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = HeritageGoldDark
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                ShareUtil.shareArchiveItem(
+                                    context = context,
+                                    title = record.title,
+                                    sourceName = record.institution,
+                                    summary = "${record.datePeriod} • ${record.description}",
+                                    url = record.persistentUrl
+                                )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_share_record")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Archiefbron delen",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleSave,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_detail_save_record")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = record.title,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Beherende instelling: ${record.institution}",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        text = {
+            val scrollState = rememberScrollState()
+            val coroutineScope = rememberCoroutineScope()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(scrollState)
+                    .mouseDragScroll(scrollState, coroutineScope)
+            ) {
+                Text(
+                    text = "Datering: ${record.datePeriod} • Collectie: ${record.collectionName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Archivalische beschrijving:",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = record.description,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Persistente identificatiecode (PID):",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = record.persistentUrl,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Auteursrecht & Gebruiksvoorwaarden:",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = record.rightsStatement,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onOpenLink,
+                    modifier = Modifier.testTag("btn_modal_open_pid")
+                ) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Open in catalogus",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Sluiten")
+                }
             }
         }
     )

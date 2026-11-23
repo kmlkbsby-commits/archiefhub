@@ -60,7 +60,8 @@ data class NewsItem(
     val rights: String,
     val verificationDate: String,
     val readTimeMinutes: Int = 3,
-    val isDemo: Boolean = true
+    val isDemo: Boolean = false,
+    val publishedEpochMillis: Long = System.currentTimeMillis()
 )
 
 data class DossierItem(
@@ -72,7 +73,8 @@ data class DossierItem(
     val keyPoints: List<String>,
     val sources: List<String>,
     val publishedDate: String,
-    val rights: String = "Redactionele bewerking / CC BY-SA 4.0"
+    val rights: String = "Redactionele bewerking / CC BY-SA 4.0",
+    val publishedEpochMillis: Long = System.currentTimeMillis()
 )
 
 data class EventItem(
@@ -92,9 +94,9 @@ data class EventItem(
     val sourceUrl: String,
     val lastVerifiedDate: String,
     val category: String, // Seminar, Congres, Cursus, Webinar, Bijeenkomst
-    val dayNumber: Int = LocalDate.now().dayOfMonth,
-    val monthDisplay: String = "OKT",
-    val weekdayDisplay: String = "MA",
+    val dayNumber: Int = java.time.Instant.ofEpochMilli(startTimestamp).atZone(java.time.ZoneId.systemDefault()).dayOfMonth,
+    val monthDisplay: String = com.example.util.DutchDateFormatter.getMonthAbbr(java.time.Instant.ofEpochMilli(startTimestamp).atZone(java.time.ZoneId.systemDefault()).monthValue).uppercase(),
+    val weekdayDisplay: String = com.example.util.DutchDateFormatter.getWeekdayAbbr(java.time.Instant.ofEpochMilli(startTimestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()),
     val speakers: String = "",
     val programSchedule: List<String> = emptyList(),
     val meetingFormat: String = "Fysiek"
@@ -102,15 +104,12 @@ data class EventItem(
     fun toLocalDate(): LocalDate =
         Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).toLocalDate()
 
-    fun formatDayMonth(locale: java.util.Locale = java.util.Locale("nl")): String {
-        val date = toLocalDate()
-        val mStr = date.format(java.time.format.DateTimeFormatter.ofPattern("MMM", locale)).replaceFirstChar { it.uppercase() }
-        return "${date.dayOfMonth} $mStr"
+    fun formatDayMonth(locale: java.util.Locale = java.util.Locale.forLanguageTag("nl")): String {
+        return com.example.util.DutchDateFormatter.formatDayMonth(toLocalDate())
     }
 
-    fun formatFullDate(locale: java.util.Locale = java.util.Locale("nl")): String {
-        val date = toLocalDate()
-        return date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", locale))
+    fun formatFullDate(locale: java.util.Locale = java.util.Locale.forLanguageTag("nl")): String {
+        return com.example.util.DutchDateFormatter.formatFullDate(toLocalDate())
     }
 }
 
@@ -158,8 +157,8 @@ data class ForumTopic(
     val authorInstitution: String,
     val timestamp: String,
     val repliesCount: Int = 0,
-    val likesCount: Int = 4,
-    val isDemo: Boolean = true,
+    val likesCount: Int = 0,
+    val isDemo: Boolean = false,
     val isPinned: Boolean = false,
     val authorId: String = "author_1"
 )

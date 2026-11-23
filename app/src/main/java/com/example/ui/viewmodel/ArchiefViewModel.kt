@@ -1,12 +1,17 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.util.link.LinkErrorState
+import com.example.util.link.LinkHealthResult
+import com.example.util.link.LinkSecurityManager
 import com.example.data.auth.GoogleAuthUiClient
 import com.example.data.auth.SignInResult
 import com.example.data.local.ArchiefDatabase
 import com.example.data.local.PreferencesManager
+import com.example.data.local.RecentlyViewedEntity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.ArchivalUser
 import com.example.data.model.ArchiveRecord
@@ -24,6 +29,8 @@ import com.example.data.model.VacancyItem
 import com.example.data.repository.AiAssistantRepository
 import com.example.data.repository.ArchiefRepository
 import com.example.data.repository.UserPreferencesRepository
+import com.example.util.NetworkMonitor
+import com.example.util.ShareUtil
 import com.example.util.changeAppLanguage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -39,10 +46,63 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     private val database = ArchiefDatabase.getDatabase(application)
     val repository = ArchiefRepository(database)
-    val assistantRepository = AiAssistantRepository()
+    val assistantRepository = AiAssistantRepository(database)
     val preferencesManager = PreferencesManager(application)
     val userPreferencesRepository = UserPreferencesRepository(application)
     val googleAuthUiClient = GoogleAuthUiClient(application)
+    private val networkMonitor = NetworkMonitor(application)
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+    val lastUpdatedText: StateFlow<String> = repository.lastUpdatedDisplay
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    val recentlyViewed: StateFlow<List<RecentlyViewedEntity>> = repository.recentlyViewed
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _showLaunchAd = MutableStateFlow(true)
+    val showLaunchAd: StateFlow<Boolean> = _showLaunchAd.asStateFlow()
+
+    private val _showHomePartnerBanner = MutableStateFlow(true)
+    val showHomePartnerBanner: StateFlow<Boolean> = _showHomePartnerBanner.asStateFlow()
+
+    override fun onCleared() {
+        super.onCleared()
+        networkMonitor.unregister()
+    }
+
+    fun dismissLaunchAd() {
+        _showLaunchAd.value = false
+    }
+
+    fun dismissHomePartnerBanner() {
+        _showHomePartnerBanner.value = false
+    }
+
+    fun refreshArchiveData() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                if (!networkMonitor.checkCurrentConnectivity()) {
+                    _statusNotice.value = "Offline modus — geen live netwerkverbinding"
+                } else {
+                    val synced = repository.syncLatestArchiveData()
+                    _statusNotice.value = if (synced) {
+                        "Archiefaanbod bijgewerkt met officiële feeds"
+                    } else {
+                        "Bronnen gecontroleerd (lokale cache actueel)"
+                    }
+                }
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
+    }
 
     fun fetchArchiveNews(location: String): Flow<ArchiveUiState> {
         return repository.fetchArchiveNewsState(location)
@@ -197,18 +257,22 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectNewsItem(item: NewsItem?) {
         _selectedNewsItem.value = item
+        item?.let { recordViewed(it.id, "NEWS", it.title, it.sourceName) }
     }
 
     fun selectDossierItem(item: DossierItem?) {
         _selectedDossierItem.value = item
+        item?.let { recordViewed(it.id, "DOSSIER", it.title, it.expertReviewer) }
     }
 
     fun selectEventItem(item: EventItem?) {
         _selectedEventItem.value = item
+        item?.let { recordViewed(it.id, "EVENT", it.title, it.organizer) }
     }
 
     fun selectArchiveRecord(record: ArchiveRecord?) {
         _selectedArchiveRecord.value = record
+        record?.let { recordViewed(it.id, "RECORD", it.title, it.institution) }
     }
 
     fun selectForumTopic(topic: ForumTopic?) {
@@ -217,6 +281,20 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectVacancyItem(item: VacancyItem?) {
         _selectedVacancyItem.value = item
+        item?.let { recordViewed(it.id, "VACANCY", it.title, it.organization) }
+    }
+
+    fun recordViewed(id: String, itemType: String, title: String, sourceName: String) {
+        viewModelScope.launch {
+            repository.recordRecentlyViewed(id, itemType, title, sourceName)
+        }
+    }
+
+    fun clearRecentlyViewed() {
+        viewModelScope.launch {
+            repository.clearRecentlyViewed()
+            _statusNotice.value = "Recent bekeken geschiedenis gewist"
+        }
     }
 
     fun setVacancyFilter(filter: String) {
@@ -238,8 +316,10 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resolveReport(topicId: String, removeTopic: Boolean) {
-        repository.resolveReportedTopic(topicId, removeTopic)
-        _statusNotice.value = if (removeTopic) "Bericht verwijderd uit forum" else "Melding goedgekeurd & afgesloten"
+        viewModelScope.launch {
+            repository.resolveReportedTopic(topicId, removeTopic)
+            _statusNotice.value = if (removeTopic) "Bericht verwijderd uit forum" else "Melding goedgekeurd & afgesloten"
+        }
     }
 
     fun resolveReport(topicId: String, action: String) {
@@ -416,13 +496,17 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun rateAssistantAnswer(messageId: String, isPositive: Boolean) {
-        assistantRepository.rateAnswer(messageId, isPositive)
-        _statusNotice.value = if (isPositive) "Bedankt voor uw positieve feedback" else "Feedback geregistreerd voor kwaliteitscontrole"
+        viewModelScope.launch {
+            assistantRepository.rateAnswer(messageId, isPositive)
+            _statusNotice.value = if (isPositive) "Bedankt voor uw positieve feedback" else "Feedback geregistreerd voor kwaliteitscontrole"
+        }
     }
 
     fun clearAssistantChat() {
-        assistantRepository.clearHistory()
-        _statusNotice.value = "Gesprekshistorie gewist"
+        viewModelScope.launch {
+            assistantRepository.clearHistory()
+            _statusNotice.value = "Gesprekshistorie gewist"
+        }
     }
 
     // Settings & Quick Top-Bar Actions
@@ -465,9 +549,14 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun toggleTheme() {
+    fun postNotice(msg: String) {
+        _statusNotice.value = msg
+    }
+
+    fun toggleTheme(isCurrentlyDark: Boolean? = null) {
         viewModelScope.launch {
-            val isDark = userPreferences.value.isDarkMode ?: false
+            val currentMode = userPreferences.value.isDarkMode
+            val isDark = currentMode ?: (isCurrentlyDark ?: false)
             val nextMode = if (isDark) "LIGHT" else "DARK"
             preferencesManager.setThemeMode(nextMode)
             _statusNotice.value = if (nextMode == "DARK") "Donker thema geactiveerd" else "Licht thema geactiveerd"
@@ -537,8 +626,60 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun exportUserData() {
-        _statusNotice.value = "AVG Gegevensexport: Geen server-tracking actief. Lokale instellingen & bewaarde items gedownload."
+    fun buildAvgExportText(): String {
+        val prefs = userPreferences.value
+        val saved = savedItems.value
+        val viewed = recentlyViewed.value
+        val msgCount = assistantMessages.value.size
+        return buildString {
+            appendLine("=== ArchiefHub AVG / GDPR Gegevensexport ===")
+            appendLine("Land voorkeur: ${prefs.selectedCountryCode}")
+            appendLine("Taal voorkeur: ${prefs.selectedLanguageCode}")
+            appendLine("Donkere modus: ${prefs.isDarkMode ?: "Systeemstandaard"}")
+            appendLine("Rustige uren: ${prefs.quietHoursEnabled}")
+            appendLine("Google-account gekoppeld: ${prefs.isGoogleSignedIn}")
+            if (prefs.isGoogleSignedIn) {
+                appendLine("Accountnaam: ${prefs.userName ?: "-"}")
+                appendLine("E-mail: ${prefs.userEmail ?: "-"}")
+            }
+            appendLine()
+            appendLine("Bewaarde leeslijst (${saved.size} items):")
+            saved.forEach { appendLine("- [${it.itemType}] ${it.title} (${it.sourceName})") }
+            appendLine()
+            appendLine("Recent bekeken (${viewed.size} items):")
+            viewed.forEach { appendLine("- [${it.itemType}] ${it.title} (${it.sourceName})") }
+            appendLine()
+            appendLine("Lokale Archief-Assistent berichten: $msgCount")
+            appendLine("Server-tracking: Uitgeschakeld (gegevens staan lokaal op uw apparaat)")
+        }
+    }
+
+    fun exportUserData(context: Context? = null) {
+        val exportText = buildAvgExportText()
+        if (context != null) {
+            ShareUtil.shareText(
+                context = context,
+                subject = "ArchiefHub AVG Gegevensexport",
+                body = exportText,
+                chooserTitle = "AVG Gegevensexport opslaan of delen"
+            )
+        }
+        _statusNotice.value = "AVG Gegevensexport gereed (lokaal opgeslagen gegevens geëxporteerd)."
+    }
+
+    fun submitBugReport(category: String, description: String) {
+        val cleanDesc = description.trim()
+        if (cleanDesc.isBlank()) return
+        viewModelScope.launch {
+            val reporter = userPreferences.value.userName ?: "Gebruiker"
+            repository.reportContent(
+                targetId = "bug_${System.currentTimeMillis()}",
+                contentType = "BUG_REPORT",
+                reason = "[$category] $cleanDesc",
+                details = "Gemeld door: $reporter"
+            )
+            _statusNotice.value = "Melding ontvangen. Bedankt voor uw feedback!"
+        }
     }
 
     fun deleteAccount() {
@@ -546,7 +687,85 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             googleAuthUiClient.signOut()
             preferencesManager.clearAllData()
             repository.clearSavedItems()
+            repository.clearRecentlyViewed()
+            assistantRepository.clearHistory()
             _statusNotice.value = "Account en lokale gegevens conform AVG succesvol gewist."
         }
+    }
+
+    // Link Security, 404 Prevention & Chrome Custom Tabs Handling
+    private val _linkErrorState = MutableStateFlow<LinkErrorState?>(null)
+    val linkErrorState: StateFlow<LinkErrorState?> = _linkErrorState.asStateFlow()
+
+    private val _isCheckingLink = MutableStateFlow(false)
+    val isCheckingLink: StateFlow<Boolean> = _isCheckingLink.asStateFlow()
+
+    fun dismissLinkError() {
+        _linkErrorState.value = null
+    }
+
+    fun reportBrokenLink(url: String) {
+        viewModelScope.launch {
+            repository.reportContent(
+                targetId = url,
+                contentType = "BROKEN_LINK",
+                reason = "Verbroken link gemeld: $url",
+                details = url
+            )
+        }
+        _statusNotice.value = "Bedankt! Verbroken link gemeld aan de redactie."
+        dismissLinkError()
+    }
+
+    /**
+     * Centralized secure link opener with pre-check health validation and Chrome Custom Tabs.
+     * Prevents raw 404 errors by offering smart fallback routing.
+     */
+    fun openSecureLink(context: Context, rawUrlOrKey: String) {
+        viewModelScope.launch {
+            _isCheckingLink.value = true
+            try {
+                when (val result = LinkSecurityManager.validateLinkHealth(rawUrlOrKey)) {
+                    is LinkHealthResult.Healthy -> {
+                        LinkSecurityManager.openSecureCustomTab(context, result.secureUrl)
+                    }
+                    is LinkHealthResult.NotFound -> {
+                        _linkErrorState.value = LinkErrorState(
+                            originalUrl = result.requestedUrl,
+                            fallbackUrl = result.fallbackUrl,
+                            domainName = result.domainName,
+                            statusCode = result.statusCode,
+                            errorDescription = "Pagina niet gevonden op de server (HTTP 404)."
+                        )
+                    }
+                    is LinkHealthResult.ServerError -> {
+                        _linkErrorState.value = LinkErrorState(
+                            originalUrl = result.requestedUrl,
+                            fallbackUrl = result.fallbackUrl,
+                            domainName = result.domainName,
+                            statusCode = result.statusCode,
+                            errorDescription = "Serverfout bij broninstelling (HTTP ${result.statusCode})."
+                        )
+                    }
+                    is LinkHealthResult.Unreachable -> {
+                        _linkErrorState.value = LinkErrorState(
+                            originalUrl = result.requestedUrl,
+                            fallbackUrl = result.fallbackUrl,
+                            domainName = result.domainName,
+                            statusCode = null,
+                            errorDescription = result.reason
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                LinkSecurityManager.openSecureCustomTab(context, rawUrlOrKey)
+            } finally {
+                _isCheckingLink.value = false
+            }
+        }
+    }
+
+    fun openSecureLinkDirect(context: Context, rawUrl: String) {
+        LinkSecurityManager.openSecureCustomTab(context, rawUrl)
     }
 }

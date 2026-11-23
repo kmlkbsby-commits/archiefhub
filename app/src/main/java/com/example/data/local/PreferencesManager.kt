@@ -46,11 +46,20 @@ class PreferencesManager(private val context: Context) {
     }
 
     suspend fun setCountry(countryCode: String) {
-        context.dataStore.edit { it[Keys.COUNTRY] = countryCode }
+        val codeUpper = countryCode.uppercase()
+        val codeLower = countryCode.lowercase()
+        context.dataStore.edit {
+            it[Keys.COUNTRY] = codeUpper
+            it[stringPreferencesKey("selected_location")] = codeLower
+        }
     }
 
     suspend fun setLanguage(languageCode: String) {
-        context.dataStore.edit { it[Keys.LANGUAGE] = languageCode }
+        val lang = languageCode.lowercase()
+        context.dataStore.edit {
+            it[Keys.LANGUAGE] = lang
+            it[stringPreferencesKey("selected_language")] = lang
+        }
     }
 
     suspend fun setThemeMode(mode: String) { // "SYSTEM", "LIGHT", "DARK"

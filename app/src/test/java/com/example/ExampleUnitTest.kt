@@ -60,11 +60,11 @@ class ArchiefHubUnitTest {
     @Test
     fun testSignInResultSuccessAndFailure() {
         val successResult = com.example.data.auth.SignInResult.Success(
-            email = "kmlkbsby@gmail.com",
-            displayName = "Kemal"
+            email = "archivaris@erfgoedinstelling.nl",
+            displayName = "Test Gebruiker"
         )
-        assertEquals("kmlkbsby@gmail.com", successResult.email)
-        assertEquals("Kemal", successResult.displayName)
+        assertEquals("archivaris@erfgoedinstelling.nl", successResult.email)
+        assertEquals("Test Gebruiker", successResult.displayName)
 
         val errorResult = com.example.data.auth.SignInResult.Error("Sign-in cancelled")
         assertEquals("Sign-in cancelled", errorResult.message)
@@ -94,9 +94,19 @@ class ArchiefHubUnitTest {
     @Test
     fun testAdminResolveReportedTopic() = runBlocking {
         val repo = com.example.data.repository.ArchiefRepository()
-        val initialReports = repo.reportedTopics.first()
-        assertTrue(initialReports.isNotEmpty())
-        val firstReport = initialReports.first()
+        // Reports queue starts empty (zero dummy reports)
+        assertTrue(repo.reportedTopics.first().isEmpty())
+
+        // Submit a genuine report and resolve it
+        repo.reportContent(
+            targetId = "bug_test_1",
+            contentType = "BUG_REPORT",
+            reason = "[Verbroken link] Controle verzoek",
+            details = "Unit test"
+        )
+        val afterReport = repo.reportedTopics.first()
+        assertEquals(1, afterReport.size)
+        val firstReport = afterReport.first()
         assertEquals("In behandeling", firstReport.status)
 
         // Resolve by approving
@@ -236,7 +246,7 @@ class ArchiefHubUnitTest {
                 lastVerifiedDate = "Vandaag",
                 category = "Bijeenkomst",
                 dayNumber = date.dayOfMonth,
-                monthDisplay = date.format(java.time.format.DateTimeFormatter.ofPattern("LLL", java.util.Locale("nl"))),
+                monthDisplay = com.example.util.DutchDateFormatter.getMonthAbbr(date.monthValue),
                 weekdayDisplay = "MA",
                 speakers = "Spreker",
                 programSchedule = emptyList(),
@@ -265,6 +275,119 @@ class ArchiefHubUnitTest {
         assertEquals(31, eventDec31.toLocalDate().dayOfMonth)
         assertTrue(eventDec31.formatDayMonth().startsWith("31"))
         assertTrue(eventDec31.formatFullDate().contains("31 december 2026"))
+    }
+
+    @Test
+    fun testLinkSecurityHttpsEnforcement() {
+        val manager = com.example.util.link.LinkSecurityManager
+
+        // Converts HTTP to HTTPS
+        assertEquals("https://www.kvan.nl/agenda", manager.enforceHttps("http://www.kvan.nl/agenda"))
+        assertEquals("https://www.nationaalarchief.nl/onderzoeken", manager.enforceHttps("http://www.nationaalarchief.nl/onderzoeken"))
+
+        // Preserves existing HTTPS
+        assertEquals("https://openarchieven.nl/saa:123", manager.enforceHttps("https://openarchieven.nl/saa:123"))
+
+        // Handles schemeless URLs
+        assertEquals("https://www.europeana.eu/item", manager.enforceHttps("www.europeana.eu/item"))
+
+        // Blocks malicious / unsafe schemes
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("javascript:alert(1)"))
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("file:///etc/passwd"))
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("data:text/html,bad"))
+    }
+
+    @Test
+    fun testLinkSecurityFallbackResolution() {
+        val manager = com.example.util.link.LinkSecurityManager
+
+        // Nationaal Archief
+        val (naFallback, naName) = manager.getFallbackUrlFor("https://www.nationaalarchief.nl/onderzoeken/archief/1.01.02/invnr/123")
+        assertEquals("https://www.nationaalarchief.nl/", naFallback)
+        assertTrue(naName.contains("Nationaal Archief"))
+
+        // Open Archieven
+        val (oaFallback, oaName) = manager.getFallbackUrlFor("https://www.openarchieven.nl/saa:9f234c01-7132-498b-9602-0001")
+        assertEquals("https://www.openarchieven.nl/", oaFallback)
+        assertTrue(oaName.contains("Open Archieven"))
+
+        // Europeana
+        val (euFallback, euName) = manager.getFallbackUrlFor("https://www.europeana.eu/item/9200301/BibliographicResource_123")
+        assertEquals("https://www.europeana.eu/", euFallback)
+        assertTrue(euName.contains("Europeana"))
+
+        // KVAN
+        val (kvanFallback, kvanName) = manager.getFallbackUrlFor("https://www.kvan.nl/agenda/vakoverleg")
+        assertEquals("https://www.kvan.nl/", kvanFallback)
+        assertTrue(kvanName.contains("KVAN"))
+    }
+
+    @Test
+    fun testRemoteUrlRegistryMapping() {
+        val manager = com.example.util.link.LinkSecurityManager
+
+        manager.registerRemoteUrlMapping("custom_heritage_portal", "http://erfgoed.example.org/portal")
+        assertEquals("https://erfgoed.example.org/portal", manager.enforceHttps("http://erfgoed.example.org/portal"))
+    }
+
+    @Test
+    fun testAntiHallucinationPolicyRefusalOnUnknownQuery() = runBlocking {
+        val assistantRepo = AiAssistantRepository()
+        val response = assistantRepo.sendMessage("Wat is het geheime verdrag van Atlantis met inventarisnummer NA-99999?")
+
+        assertNotNull(response)
+        assertFalse(response.isUser)
+        // Must decline to hallucinate and state that it is unverified in official records
+        assertTrue(response.text.contains("niet met zekerheid geverifieerd") || response.text.contains("geen met 100% zekerheid geverifieerde gegevens"))
+        assertTrue(response.text.contains("nultolerantiebeleid") || response.text.contains("Nationaal Archief"))
+        assertTrue(response.citations.any { it.url.contains("nationaalarchief.nl") })
+    }
+
+    @Test
+    fun testZeroMockDataCleanSlate() = runBlocking {
+        val repo = com.example.data.repository.ArchiefRepository()
+        // Forum starts clean for genuine user-authored topics
+        val topics = repo.forumTopics.first()
+        assertTrue(topics.isEmpty())
+
+        // Reports queue starts clean
+        assertTrue(repo.reportedTopics.first().isEmpty())
+
+        // Registered test users are purged
+        assertTrue(repo.archivalUsers.isEmpty())
+    }
+
+    @Test
+    fun testGeldersArchiefPresenceAndVerifiedLinks() {
+        val repo = com.example.data.repository.ArchiefRepository()
+        val gelders = repo.heritageOrganizations.find { it.id == "inst_gelders" }
+        assertNotNull(gelders)
+        assertTrue(gelders!!.name.contains("Gelders Archief"))
+        assertTrue(gelders.websiteUrl.startsWith("https://www.geldersarchief.nl"))
+        assertTrue(repo.archiveRecords.any { it.institution.contains("Gelders Archief") })
+    }
+
+    @Test
+    fun testRecentlyViewedLifecycle() = runBlocking {
+        val repo = com.example.data.repository.ArchiefRepository()
+        assertTrue(repo.recentlyViewed.first().isEmpty())
+        repo.recordRecentlyViewed("news_1", "NEWS", "Archiefwet", "KVAN")
+        val afterInsert = repo.recentlyViewed.first()
+        assertEquals(1, afterInsert.size)
+        assertEquals("news_1", afterInsert.first().id)
+
+        repo.clearRecentlyViewed()
+        assertTrue(repo.recentlyViewed.first().isEmpty())
+    }
+
+    @Test
+    fun testExtractiveArticleSummaryIsGroundedInArticleText() {
+        val aiRepo = AiAssistantRepository()
+        val articleBody = "Het Nationaal Archief publiceert open data via OAIS-normen. Instellingen gebruiken blijvende identifiers voor digitale collecties."
+        val summary = aiRepo.generateSummary("Open data Nationaal Archief", articleBody, "Digitaal Bewaren")
+        assertTrue(summary.executiveSummary.contains("Nationaal Archief"))
+        assertTrue(summary.keyTakeaways.isNotEmpty())
+        assertTrue(summary.archivalStandard.contains("OAIS"))
     }
 }
 

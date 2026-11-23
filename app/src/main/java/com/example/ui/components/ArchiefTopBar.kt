@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,7 +84,7 @@ fun ArchiefTopBar(
                         IconButton(
                             onClick = onBack,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .testTag("top_bar_back_button")
                         ) {
                             Icon(
@@ -95,11 +96,11 @@ fun ArchiefTopBar(
                         Spacer(modifier = Modifier.width(4.dp))
                     } else {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_archiefhub_monogram),
+                            painter = painterResource(id = R.drawable.img_archiefhub_emblem),
                             contentDescription = "ArchiefHub Logo",
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                     }
@@ -124,7 +125,7 @@ fun ArchiefTopBar(
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(48.dp)
                             .testTag("top_bar_theme_toggle")
                     ) {
                         Icon(
@@ -140,7 +141,7 @@ fun ArchiefTopBar(
                         IconButton(
                             onClick = { languageMenuExpanded = true },
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .testTag("top_bar_language_button")
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,15 +184,18 @@ fun ArchiefTopBar(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable { onOpenCountryPicker() }
                             .testTag("top_bar_country_picker")
                     ) {
-                        Text(
-                            text = if (countryCode == "NL") "🇳🇱 NL" else "🌍 $countryCode",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (countryCode == "NL") "🇳🇱 NL" else "🌍 $countryCode",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }

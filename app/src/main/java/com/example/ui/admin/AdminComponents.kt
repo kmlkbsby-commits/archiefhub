@@ -159,7 +159,10 @@ fun AdminDashboardDialog(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Sluiten")
                 }
             }
@@ -215,7 +218,7 @@ fun AdminDashboardDialog(
                 ) {
                     AdminMetricCard(
                         title = "Gebruikers Actief",
-                        value = "1.420+",
+                        value = "${archivalUsers.size}",
                         subtitle = "Tik voor ledenlijst",
                         icon = Icons.Default.People,
                         isSelected = selectedSection == AdminSection.GEBRUIKERS,

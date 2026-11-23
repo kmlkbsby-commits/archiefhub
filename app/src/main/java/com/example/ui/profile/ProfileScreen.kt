@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
@@ -76,13 +77,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.RadioButton
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.Country
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.util.AppStrings
 
 @Composable
 fun ProfileScreen(
@@ -102,10 +106,13 @@ fun ProfileScreen(
     var showChecklistDialog by remember { mutableStateOf(false) }
     var showGoogleAuthDialog by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
+    var showBugReportDialog by remember { mutableStateOf(false) }
     var viewingSavedItem by remember { mutableStateOf<SavedItemEntity?>(null) }
 
     val isAdminMode by viewModel.isAdminMode.collectAsState()
     val reportedTopics by viewModel.reportedTopics.collectAsState()
+    val recentlyViewed by viewModel.recentlyViewed.collectAsState()
+    val strings = AppStrings.get(preferences.selectedLanguageCode)
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -256,13 +263,19 @@ fun ProfileScreen(
                     Text(
                         text = "Leeslijst (${savedItems.size} bewaard)",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     if (savedItems.isNotEmpty()) {
                         Text(
                             text = "Offline beschikbaar",
                             style = MaterialTheme.typography.labelSmall,
-                            color = HeritageGoldDark
+                            color = HeritageGoldDark,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -333,7 +346,7 @@ fun ProfileScreen(
                         }
                         IconButton(
                             onClick = { viewModel.removeSavedItem(item.id) },
-                            modifier = Modifier.testTag("btn_remove_saved_${item.id}")
+                            modifier = Modifier.size(48.dp).testTag("btn_remove_saved_${item.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -341,6 +354,57 @@ fun ProfileScreen(
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Recent bekeken
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${strings.recentlyViewedTitle} (${recentlyViewed.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (recentlyViewed.isNotEmpty()) {
+                        TextButton(
+                            onClick = { viewModel.clearRecentlyViewed() },
+                            modifier = Modifier.testTag("btn_profile_clear_recent")
+                        ) {
+                            Text(strings.clearAll, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                if (recentlyViewed.isEmpty()) {
+                    Text(
+                        text = "Nog geen bekeken artikelen, dossiers of archiefbronnen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        shape = RoundedCornerShape(10.dp),
+                        border = CardDefaults.outlinedCardBorder(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            recentlyViewed.take(5).forEach { recent ->
+                                Text(
+                                    text = "• [${recent.itemType}] ${recent.title} (${recent.sourceName})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -523,8 +587,9 @@ fun ProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { viewModel.exportUserData() }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .clickable { viewModel.exportUserData(context) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_avg_export"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -534,6 +599,26 @@ fun ProfileScreen(
                                 Text("Mijn gegevens downloaden (AVG)", style = MaterialTheme.typography.bodyMedium)
                             }
                             Text("Exporteer", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        // Probleem of Fout Melden
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showBugReportDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_open_bug_report"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(imageVector = Icons.Default.BugReport, contentDescription = null, tint = HeritageGoldDark)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(strings.reportBugTitle, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -716,13 +801,13 @@ fun ProfileScreen(
                     item {
                         Text(
                             text = "**1. Uitgangspunt van dataminimalisatie (AVG):**\n" +
-                                    "ArchiefHub verzamelt standaard geen privégegevens of analytische trackers. Uw leeslijst en voorkeuren blijven op uw apparaat bewaard.\n\n" +
+                                    "ArchiefHub verzamelt geen verborgen analytische trackers. Uw leeslijst, recent bekeken historie en voorkeuren worden lokaal op uw apparaat opgeslagen.\n\n" +
                                     "**2. Geen scraping & Respect voor auteursrechten:**\n" +
-                                    "ArchiefHub kopieert geen volledige artikelen van derden. Berichten bevatten enkel een korte redactionele samenvatting, licentieaanduiding en een directe verwijzing naar de oorspronkelijke bronpagina.\n\n" +
+                                    "ArchiefHub kopieert geen volledige artikelen van derden. Berichten bevatten een korte redactionele samenvatting of geverifieerde RSS-koppeling en verwijzen rechtstreeks naar de oorspronkelijke bronhouder.\n\n" +
                                     "**3. Archiefbronnen & Catalogi:**\n" +
-                                    "De app vervangt geen catalogus van instellingen zoals het Nationaal Archief of Open Archieven. Elk archiefstuk toont de beherende instelling en de officiële Persistent Identifier (PID).\n\n" +
-                                    "**4. AI-Assistent Integratie:**\n" +
-                                    "Vragen aan de AI-assistent worden niet gebruikt om externe commerciële taalmodellen te trainen. Gesprekshistorie wordt niet blijvend bewaard.",
+                                    "De app vervangt geen catalogus van instellingen zoals het Nationaal Archief, het Gelders Archief of Open Archieven. Elk archiefstuk toont de beherende instelling en officiële persistente link (PID).\n\n" +
+                                    "**4. Archief-Assistent & Gespreksopslag:**\n" +
+                                    "Uw vragen en antwoorden in de Archief-Assistent worden uitsluitend lokaal op uw apparaat (Room-database) opgeslagen zodat u eerdere antwoorden kunt teruglezen. U kunt de volledige historie op elk moment wissen via 'Wis gesprek' of 'Account & lokale data wissen'.",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
                         )
                     }
@@ -744,10 +829,10 @@ fun ProfileScreen(
                     item {
                         Text(
                             text = "✅ **Google Play Policy Compliance**: Gebruikers gegenereerde inhoud (UGC) is voorzien van Gedragscode, Meldfunctie en Blokkeeroptie.\n\n" +
-                                    "✅ **AI Verantwoording**: AI-antwoorden vermelden expliciet disclaimer en geraadpleegde ISO/wetgevingsbronnen.\n\n" +
-                                    "✅ **AVG / GDPR Rechten**: Recht op inzage, gegevensexport en verwijdering zijn geïmplementeerd.\n\n" +
-                                    "✅ **Toegankelijkheid**: Getest met TalkBack semantiek, contrastrijke tinten en minimale touch target van 48dp.\n\n" +
-                                    "⏳ **Productie Backend**: In productie wordt de AI gateway en server-side moderatie API gekoppeld met KMS/Secret Management.",
+                                    "✅ **Nultolerantie voor Hallucinaties**: AI-assistent baseert zich uitsluitend op geverifieerde archivistische normen en weigert niet-geverifieerde claims.\n\n" +
+                                    "✅ **Live Netwerk & RSS-synchronisatie**: Verbindingsstatus en trek-om-te-vernieuwen halen geverifieerde Rijksoverheid RSS-feeds op.\n\n" +
+                                    "✅ **AVG / GDPR Rechten**: Echte lokale gegevensexport via Android ShareSheet en volledige gegevenswissing zijn geïmplementeerd.\n\n" +
+                                    "✅ **Toegankelijkheid & Release**: Minimale touch targets van 48dp, TalkBack-beschrijvingen en uniform ArchiefHub-embleem zijn actief.",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp)
                         )
                     }
@@ -801,8 +886,7 @@ fun ProfileScreen(
                 if (item.sourceUrl.isNotBlank()) {
                     Button(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.sourceUrl))
-                            context.startActivity(intent)
+                            viewModel.openSecureLink(context, item.sourceUrl)
                         }
                     ) {
                         Text("Open bron")
@@ -842,6 +926,94 @@ fun ProfileScreen(
             onDismiss = { showAdminDashboard = false }
         )
     }
+
+    // Bug / Feedback Report Modal
+    if (showBugReportDialog) {
+        BugReportDialog(
+            title = strings.reportBugTitle,
+            subtitle = strings.reportBugSubtitle,
+            submitLabel = strings.bugSendBtn,
+            onSubmit = { category, description ->
+                viewModel.submitBugReport(category, description)
+                showBugReportDialog = false
+            },
+            onDismiss = { showBugReportDialog = false }
+        )
+    }
+}
+
+@Composable
+fun BugReportDialog(
+    title: String,
+    subtitle: String,
+    submitLabel: String,
+    onSubmit: (category: String, description: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val categories = listOf("Bug / Crash", "Verbroken link", "Suggestie / Feedback")
+    var selectedCategory by remember { mutableStateOf(categories.first()) }
+    var description by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(imageVector = Icons.Default.BugReport, contentDescription = null, tint = HeritageGoldDark)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                categories.forEach { cat ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedCategory = cat }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        RadioButton(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = cat, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Omschrijving van het probleem") },
+                    placeholder = { Text("Beschrijf wat er gebeurde of welke bron niet laadt…") },
+                    minLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_bug_description")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(selectedCategory, description) },
+                enabled = description.isNotBlank(),
+                modifier = Modifier.testTag("btn_submit_bug_report")
+            ) {
+                Text(submitLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuleren")
+            }
+        },
+        modifier = Modifier.testTag("bug_report_dialog")
+    )
 }
 
 /**
@@ -855,9 +1027,8 @@ fun GoogleAccountAuthDialog(
     onQuickSignIn: (email: String, displayName: String) -> Unit,
     onPlayServicesSignIn: () -> Unit
 ) {
-    var emailInput by remember { mutableStateOf("kmlkbsby@gmail.com") }
-    var nameInput by remember { mutableStateOf("Kemal") }
-    var useManualEmail by remember { mutableStateOf(false) }
+    var emailInput by remember { mutableStateOf("") }
+    var nameInput by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -888,116 +1059,48 @@ fun GoogleAccountAuthDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Koppel uw Google-account voor synchronisatie en deelname aan het vakforum. Geen geboortedatum of registratieformaliteiten vereist.",
+                    text = "Koppel uw eigen account voor deelname aan het vakforum of gebruik Google One-Tap via apparaat-inlog.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // 1-Click Fast Instant Google Sign-In Card
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    border = CardDefaults.outlinedCardBorder(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onQuickSignIn("kmlkbsby@gmail.com", "Kemal")
-                        }
-                        .testTag("btn_instant_google_account")
-                ) {
-                    Row(
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        label = { Text("E-mailadres") },
+                        placeholder = { Text("bijv. naam@instelling.nl") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "G",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
+                            .testTag("google_email_input")
+                    )
+
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Weergavenaam (optioneel)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("google_name_input")
+                    )
+
+                    Button(
+                        onClick = {
+                            if (emailInput.contains("@")) {
+                                onQuickSignIn(emailInput, nameInput)
                             }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Doorgaan als Kemal",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "kmlkbsby@gmail.com",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                // Toggle for other Google email accounts
-                if (!useManualEmail) {
-                    TextButton(
-                        onClick = { useManualEmail = true },
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                        },
+                        enabled = emailInput.contains("@") && !isAuthLoading,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_confirm_custom_google")
                     ) {
-                        Text(
-                            text = "Met ander Google-account aanmelden",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = emailInput,
-                            onValueChange = { emailInput = it },
-                            label = { Text("Google E-mailadres") },
-                            placeholder = { Text("bijv. uw.naam@gmail.com") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("google_email_input")
-                        )
-
-                        OutlinedTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            label = { Text("Weergavenaam (optioneel)") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("google_name_input")
-                        )
-
-                        Button(
-                            onClick = {
-                                if (emailInput.isNotBlank()) {
-                                    onQuickSignIn(emailInput, nameInput)
-                                }
-                            },
-                            enabled = emailInput.isNotBlank() && !isAuthLoading,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_confirm_custom_google")
-                        ) {
-                            Text("Direct Aanmelden met dit Account")
-                        }
+                        Text("Aanmelden met e-mail")
                     }
                 }
 

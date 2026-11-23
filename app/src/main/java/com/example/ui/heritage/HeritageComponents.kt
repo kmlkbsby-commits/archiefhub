@@ -262,8 +262,7 @@ fun HeritageDirectoryModal(
                             HeritageOrgCard(
                                 org = org,
                                 onOpenUrl = { url ->
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                    context.startActivity(intent)
+                                    com.example.util.link.LinkSecurityManager.openSecureCustomTab(context, url)
                                 }
                             )
                         }

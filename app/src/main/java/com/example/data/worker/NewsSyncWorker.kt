@@ -15,12 +15,12 @@ import java.util.concurrent.TimeUnit
 class NewsSyncWorker(appContext: Context, workerParams: WorkerParameters) : Worker(appContext, workerParams) {
     override fun doWork(): Result {
         return try {
-            // Arşiv haberlerini ve etkinlikleri internetten çekip yerel veritabanına kaydetme işlemi
-            // fetchAndSaveLatestArchiveData()
             val database = ArchiefDatabase.getDatabase(applicationContext)
             val repository = ArchiefRepository(database)
-            repository.syncLatestArchiveData()
-            Result.success()
+            val synced = kotlinx.coroutines.runBlocking {
+                repository.syncLatestArchiveData()
+            }
+            if (synced) Result.success() else Result.retry()
         } catch (e: Exception) {
             Result.retry()
         }

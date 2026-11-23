@@ -1,68 +1,8 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Center Monogram Group scaled perfectly for 72dp adaptive icon safe zone -->
-    <group
-        android:translateX="54"
-        android:translateY="54"
-        android:scaleX="1.55"
-        android:scaleY="1.55">
-        
-        <!-- Center offset (-24, -24) to pivot around center -->
-        <group
-            android:translateX="-24"
-            android:translateY="-24">
-
-            <!-- Deep Navy Shield / Badge -->
-            <path
-                android:fillColor="#0D2244"
-                android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
-
-            <!-- Heritage Gold Border -->
-            <path
-                android:strokeColor="#E5B23E"
-                android:strokeWidth="1.8"
-                android:fillColor="#00000000"
-                android:pathData="M7,3 h34 a4,4 0 0,1 4,4 v34 a4,4 0 0,1 -4,4 h-34 a4,4 0 0,1 -4,-4 v-34 a4,4 0 0,1 4,-4 z" />
-
-            <!-- Archival Quill Feather - Primary Golden Plume (Upper Vane) -->
-            <path
-                android:fillColor="#F6C74E"
-                android:pathData="M35,8 C32,9 27,12 23,17 C19,22 17,27 18,31 C19.5,29 21.5,27.5 24,26.5 C21,29 20,32 21,34 C23,31 25.5,28.5 28,26.5 C26.5,29 27,31.5 28,32.5 C30,27.5 32,22 34,16.5 C35,13.5 35.5,10.5 35,8 Z" />
-
-            <!-- Archival Quill Feather - Secondary Accent Plume (Lower Vane) -->
-            <path
-                android:fillColor="#D8A52C"
-                android:pathData="M35,8 C33.5,11.5 32,15 30,19 C32,17.5 34,15.5 35,13 C35.5,10.5 35.5,9 35,8 Z M29,21 C27,25 24.5,29 21,33.5 C23,31.5 25.5,29.5 27,26.5 C28.5,24 29,22 29,21 Z" />
-
-            <!-- Quill Spine in Ivory and Gold -->
-            <path
-                android:strokeColor="#FFF8E7"
-                android:strokeWidth="2.0"
-                android:strokeLineCap="round"
-                android:fillColor="#00000000"
-                android:pathData="M35,8 C30,15 25,23 20,33 L15.5,39" />
-
-            <!-- Sharp Writing Nib in Solid Crisp White -->
-            <path
-                android:fillColor="#FFFFFF"
-                android:pathData="M20.5,32 L15,39.5 L19,37 L22,33 Z" />
-
-            <!-- Nib Fine Ink Split -->
-            <path
-                android:strokeColor="#0B1C38"
-                android:strokeWidth="0.8"
-                android:strokeLineCap="round"
-                android:fillColor="#00000000"
-                android:pathData="M15,39.5 L17.5,36" />
-
-            <!-- Golden Ink Accent at Writing Tip -->
-            <path
-                android:fillColor="#F6C74E"
-                android:pathData="M13,41 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
-        </group>
-    </group>
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="66dp"
+        android:height="66dp"
+        android:drawable="@drawable/img_archiefhub_emblem"
+        android:gravity="center" />
+</layer-list>

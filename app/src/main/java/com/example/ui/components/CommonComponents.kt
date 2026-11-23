@@ -62,7 +62,8 @@ fun SourceRightsBadge(
     dateDisplay: String,
     category: String? = null,
     rights: String? = null,
-    verificationDate: String? = null
+    verificationDate: String? = null,
+    isNew: Boolean = false
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         FlowRow(
@@ -70,6 +71,20 @@ fun SourceRightsBadge(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (isNew) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.tertiary
+                ) {
+                    Text(
+                        text = "NIEUW",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
             if (category != null) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),

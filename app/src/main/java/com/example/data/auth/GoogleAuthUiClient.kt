@@ -94,23 +94,16 @@ class GoogleAuthUiClient(
                 }
             }
 
-            // Fallback for demo environments or when OAuth client ID is pending configuration:
-            // Simulates a verified Google account session without crashing or dead-ending.
-            SignInResult.Success(
-                email = "drs.vandam@nationaalarchief.nl",
-                displayName = "Drs. J. van Dam",
-                photoUrl = null
+            // When no serverClientId / OAuth client is provisioned or device has no Google credential:
+            return@withContext SignInResult.Error(
+                "Geen gekoppeld Google-account of OAuth Web Client ID gevonden op dit apparaat. Vul uw e-mailadres in via 'Met ander Google-account aanmelden'."
             )
         } catch (e: GetCredentialCancellationException) {
             Log.d("GoogleAuthUiClient", "User cancelled Google Sign-In prompt")
             SignInResult.Cancelled
         } catch (e: NoCredentialException) {
-            Log.w("GoogleAuthUiClient", "No credentials available on device, using fallback session", e)
-            SignInResult.Success(
-                email = "archivaris.demo@erfgoed.nl",
-                displayName = "Drs. J. van Dam (Geverifieerd)",
-                photoUrl = null
-            )
+            Log.w("GoogleAuthUiClient", "No Google credentials available on device", e)
+            SignInResult.Error("Geen Google-account gevonden op dit apparaat. Meld u handmatig aan of voeg een account toe in de apparaatinstellingen.")
         } catch (e: GetCredentialException) {
             Log.e("GoogleAuthUiClient", "CredentialManager exception during sign-in", e)
             SignInResult.Error(e.localizedMessage ?: "Aanmelden met Google mislukt")

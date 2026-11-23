@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ForumReply
@@ -91,17 +92,41 @@ fun CommunityScreen(
     viewModel: ArchiefViewModel,
     modifier: Modifier = Modifier
 ) {
-    val channels = listOf(
+    val preferences by viewModel.userPreferences.collectAsState()
+    val currentCountry = preferences.selectedCountryCode.lowercase()
+
+    val regionalChannel = when (currentCountry) {
+        "fr" -> Pair("fr", "France (AAF & Archives Nationales)")
+        "es" -> Pair("es", "España (Archiveros Españoles)")
+        "de" -> Pair("de", "Deutschland (VdA & Bundesarchiv)")
+        "uk" -> Pair("uk", "UK & Ireland (ARA)")
+        else -> null
+    }
+
+    val baseChannels = listOf(
         Pair("nl", "Nederland (KVAN & KIA)"),
         Pair("int", "Internationaal"),
         Pair("tech", "Digitaal Bewaren & Standaarden")
     )
+
+    val channels = if (regionalChannel != null && regionalChannel.first != "nl") {
+        listOf(regionalChannel) + baseChannels
+    } else {
+        baseChannels
+    }
+
     val selectedChannel by viewModel.selectedChannel.collectAsState()
     val allTopics by viewModel.forumTopics.collectAsState()
-    val preferences by viewModel.userPreferences.collectAsState()
     val forumSearchQuery by viewModel.forumSearchQuery.collectAsState()
     val likedTopicIds by viewModel.likedTopicIds.collectAsState()
     val bookmarkedTopicIds by viewModel.bookmarkedTopicIds.collectAsState()
+
+    androidx.compose.runtime.LaunchedEffect(preferences.selectedCountryCode) {
+        val code = preferences.selectedCountryCode.lowercase()
+        if (code in listOf("fr", "es", "de", "uk")) {
+            viewModel.setSelectedChannel(code)
+        }
+    }
 
     var showAuthRequiredDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
@@ -217,11 +242,45 @@ fun CommunityScreen(
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (forumSearchQuery.isNotBlank()) "Geen onderwerpen gevonden voor „$forumSearchQuery”" else "Nog geen onderwerpen in dit kanaal.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Forum,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(52.dp)
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = if (forumSearchQuery.isNotBlank()) "Geen onderwerpen gevonden voor „$forumSearchQuery”" else "Nog geen onderwerpen in dit kanaal",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Start als eerste een inhoudelijk vakoverleg over archiefbeheer, wetgeving of digitalisering.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Button(
+                            onClick = {
+                                if (!preferences.isGoogleSignedIn) {
+                                    showAuthRequiredDialog = true
+                                } else if (!preferences.communityRulesAccepted) {
+                                    showRulesDialog = true
+                                } else {
+                                    showNewTopicDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Nieuw onderwerp starten")
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -363,8 +422,8 @@ fun CommunityScreen(
     if (showNewTopicDialog) {
         var newTitle by remember { mutableStateOf("") }
         var newContent by remember { mutableStateOf("") }
-        var newAuthorName by remember { mutableStateOf(preferences.userName ?: "Drs. J. van Dam") }
-        var newAuthorOrg by remember { mutableStateOf("Archiefprofessional") }
+        var newAuthorName by remember { mutableStateOf(preferences.userName ?: "") }
+        var newAuthorOrg by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showNewTopicDialog = false },
@@ -423,7 +482,9 @@ fun CommunityScreen(
                 Button(
                     onClick = {
                         if (newTitle.isNotBlank() && newContent.isNotBlank()) {
-                            viewModel.createTopic(newTitle, newContent, newAuthorName, newAuthorOrg)
+                            val cleanAuthor = newAuthorName.trim().ifBlank { "Archiefprofessional" }
+                            val cleanOrg = newAuthorOrg.trim().ifBlank { "Onafhankelijk" }
+                            viewModel.createTopic(newTitle, newContent, cleanAuthor, cleanOrg)
                             showNewTopicDialog = false
                         }
                     },
@@ -568,7 +629,10 @@ fun TopicCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (topic.isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
@@ -582,14 +646,17 @@ fun TopicCard(
                     Text(
                         text = "${topic.authorName} • ${topic.authorInstitution}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(28.dp).testTag("btn_topic_options_${topic.id}")
+                        modifier = Modifier.size(48.dp).testTag("btn_topic_options_${topic.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
@@ -712,7 +779,7 @@ fun TopicCard(
                     IconButton(
                         onClick = onToggleBookmark,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("btn_bookmark_topic_${topic.id}")
                     ) {
                         Icon(
@@ -902,8 +969,8 @@ fun TopicDetailModal(
                                 if (replyText.isNotBlank()) {
                                     viewModel.addReplyToSelectedTopic(
                                         content = replyText,
-                                        authorName = preferences.userName ?: "Drs. J. van Dam",
-                                        authorInstitution = "Archiefprofessional"
+                                        authorName = preferences.userName?.takeIf { it.isNotBlank() } ?: "Archiefprofessional",
+                                        authorInstitution = "Lid"
                                     )
                                     replyText = ""
                                 }

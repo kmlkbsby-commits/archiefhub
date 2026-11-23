@@ -1,0 +1,93 @@
+<resources>
+    <string name="app_name">ArchiefHub</string>
+    <string name="app_slogan">Le monde évolue, les archives évoluent avec lui.</string>
+    <string name="app_promise">Actualités, connaissances, agenda, sources archivistiques et échanges entre pairs au même endroit fiable.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Accueil</string>
+    <string name="nav_discover">Explorer</string>
+    <string name="nav_agenda">Agenda</string>
+    <string name="nav_community">Communauté</string>
+    <string name="nav_profile">Profil</string>
+    <string name="nav_assistant">Assistant Archives</string>
+
+    <!-- General -->
+    <string name="save">Enregistrer</string>
+    <string name="saved">Enregistré</string>
+    <string name="remove">Supprimer</string>
+    <string name="cancel">Annuler</string>
+    <string name="confirm">Confirmer</string>
+    <string name="close">Fermer</string>
+    <string name="open_source">Consulter la source</string>
+    <string name="source_label">Source : %s</string>
+    <string name="rights_label">Droits : %s</string>
+    <string name="verified_on">Vérifié le : %s</string>
+    <string name="offline_badge">Mode hors ligne — contenus enregistrés accessibles</string>
+    <string name="last_updated">Dernière mise à jour : %s</string>
+
+    <!-- Home -->
+    <string name="home_curated_title">Sélection du jour</string>
+    <string name="home_curated_subtitle">Actualités professionnelles sélectionnées quotidiennement</string>
+    <string name="home_topic_title">Thème du jour</string>
+    <string name="home_search_hint">Rechercher dans les actualités, dossiers et archives…</string>
+
+    <!-- Discover -->
+    <string name="discover_title">Explorer &amp; Rechercher</string>
+    <string name="tab_news">Actualités</string>
+    <string name="tab_dossiers">Dossiers thématiques</string>
+    <string name="tab_catalogs">Fonds d\'archives</string>
+    <string name="catalog_disclaimer">Cette application ne remplace pas le catalogue d\'archives officiel. Tous les résultats renvoient directement à l\'institution de conservation.</string>
+    <string name="persistent_link">Lien pérenne (PID)</string>
+
+    <!-- Agenda -->
+    <string name="agenda_title">Agenda professionnel</string>
+    <string name="view_list">Liste</string>
+    <string name="view_month">Mois</string>
+    <string name="add_to_calendar">Ajouter au calendrier</string>
+    <string name="filter_all">Tous</string>
+    <string name="filter_seminars">Séminaires</string>
+    <string name="filter_conferences">Colloques</string>
+    <string name="filter_courses">Formations</string>
+    <string name="filter_webinars">Webinaires</string>
+
+    <!-- Community -->
+    <string name="community_title">Forum professionnel</string>
+    <string name="new_topic">Nouvelle discussion</string>
+    <string name="accept_rules_title">Charte de bonne conduite ArchiefHub</string>
+    <string name="accept_rules_body">Bienvenue sur le forum professionnel ArchiefHub. Nous entretenons des échanges professionnels et respectueux autour de l\'archivistique et de la gestion de l\'information.</string>
+    <string name="accept_rules_btn">J\'accepte</string>
+    <string name="report_content">Signaler un message</string>
+    <string name="block_user">Bloquer cet utilisateur</string>
+    <string name="user_blocked_notice">Utilisateur bloqué. Les messages sont masqués.</string>
+    <string name="report_submitted">Signalement reçu. Nos modérateurs examineront le contenu dans les 24h.</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Assistant Archives</string>
+    <string name="assistant_disclaimer">Assistant IA pour la recherche archivistique et les normes professionnelles (OAIS, ISAD(G)). Vérifiez toujours avec les sources officielles.</string>
+    <string name="ask_question_hint">Poser une question (ex. OAIS, archivage pérenne, HTR)…</string>
+    <string name="clear_chat">Effacer l\'historique</string>
+    <string name="citations_title">Sources consultées :</string>
+
+    <!-- Profile & Settings -->
+    <string name="profile_title">Profil &amp; Paramètres</string>
+    <string name="saved_items_title">Liste de lecture (Disponible hors ligne)</string>
+    <string name="settings_title">Préférences</string>
+    <string name="setting_country">Pays / Région</string>
+    <string name="setting_language">Langue / Language</string>
+    <string name="setting_theme">Thème visuel</string>
+    <string name="setting_quiet_hours">Heures calmes (pas de notifications le soir/week-end)</string>
+    <string name="account_section">Compte &amp; Confidentialité (RGPD)</string>
+    <string name="sign_in_google">Connexion avec Google (Facultatif)</string>
+    <string name="sign_out">Déconnexion</string>
+    <string name="export_data">Télécharger mes données (RGPD)</string>
+    <string name="delete_account">Supprimer le compte</string>
+    <string name="privacy_policy">Politique de confidentialité (RGPD)</string>
+    <string name="terms_sources">Sources &amp; Droits d\'auteur</string>
+    <string name="checklist_title">Liste de vérification préalable</string>
+
+    <!-- Vacancies, Heritage Directory & Admin -->
+    <string name="tab_vacancies">Offres d\'emploi</string>
+    <string name="heritage_directory">Guide patrimonial</string>
+    <string name="admin_dashboard">Tableau d\'administration</string>
+    <string name="admin_moderation">Modération &amp; Gestion</string>
+</resources>

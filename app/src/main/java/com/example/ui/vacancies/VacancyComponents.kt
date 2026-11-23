@@ -32,8 +32,10 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
+import com.example.util.ShareUtil
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -345,12 +347,39 @@ fun VacancyDetailModal(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
-                    IconButton(onClick = onToggleSave) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (isSaved) "Bewaard" else "Bewaar",
-                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                ShareUtil.shareArchiveItem(
+                                    context = context,
+                                    title = vacancy.title,
+                                    sourceName = vacancy.organization,
+                                    summary = "${vacancy.location} • ${vacancy.employmentType} (${vacancy.hoursPerWeek})",
+                                    url = vacancy.applyUrl
+                                )
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_share_vacancy")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Vacature delen",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleSave,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_detail_save_vacancy")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = if (isSaved) "Bewaard" else "Bewaar",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -470,8 +499,7 @@ fun VacancyDetailModal(
         confirmButton = {
             Button(
                 onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(vacancy.applyUrl))
-                    context.startActivity(intent)
+                    com.example.util.link.LinkSecurityManager.openSecureCustomTab(context, vacancy.applyUrl)
                 }
             ) {
                 Text("Solliciteer bij werkgever")

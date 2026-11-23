@@ -122,7 +122,7 @@ fun AssistantScreen(
                 )
                 IconButton(
                     onClick = { viewModel.clearAssistantChat() },
-                    modifier = Modifier.size(28.dp).testTag("btn_clear_assistant_chat")
+                    modifier = Modifier.size(48.dp).testTag("btn_clear_assistant_chat")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
@@ -149,8 +149,7 @@ fun AssistantScreen(
                     message = msg,
                     onRate = { isPos -> viewModel.rateAssistantAnswer(msg.id, isPos) },
                     onOpenUrl = { url ->
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        context.startActivity(intent)
+                        viewModel.openSecureLink(context, url)
                     }
                 )
             }
@@ -368,18 +367,18 @@ fun MessageBubble(
                         )
                         IconButton(
                             onClick = { onRate(true) },
-                            modifier = Modifier.size(28.dp).testTag("btn_rate_pos_${message.id}")
+                            modifier = Modifier.size(48.dp).testTag("btn_rate_pos_${message.id}")
                         ) {
                             Icon(
                                 imageVector = if (message.rating == "POSITIVE") Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
                                 contentDescription = "Nuttig",
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = if (message.rating == "POSITIVE") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
                             onClick = { onRate(false) },
-                            modifier = Modifier.size(28.dp).testTag("btn_rate_neg_${message.id}")
+                            modifier = Modifier.size(48.dp).testTag("btn_rate_neg_${message.id}")
                         ) {
                             Icon(
                                 imageVector = if (message.rating == "NEGATIVE") Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,

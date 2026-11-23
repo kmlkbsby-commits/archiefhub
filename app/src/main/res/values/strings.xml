@@ -24,7 +24,6 @@
     <string name="verified_on">Gecontroleerd: %s</string>
     <string name="offline_badge">Offline modus — bewaarde inhoud beschikbaar</string>
     <string name="last_updated">Laatst bijgewerkt: %s</string>
-    <string name="demo_content_notice">Redactionele voorbeeldselectie (gecontroleerde bronnen)</string>
 
     <!-- Home -->
     <string name="home_curated_title">Selectie van de dag</string>

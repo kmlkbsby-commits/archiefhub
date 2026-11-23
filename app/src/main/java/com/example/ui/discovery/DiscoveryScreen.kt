@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,15 +30,22 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardActions
@@ -75,6 +85,7 @@ import androidx.compose.ui.text.input.ImeAction
 import com.example.data.model.ArchiveRecord
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
+import com.example.ui.components.OfflineNoticeBanner
 import com.example.ui.components.SourceRightsBadge
 import com.example.ui.components.adaptiveScroll
 import com.example.ui.components.keyboardScrollable
@@ -108,6 +119,8 @@ fun DiscoveryScreen(
 
     val newsList by viewModel.newsItems.collectAsState()
     val savedItems by viewModel.savedItems.collectAsState()
+    val isOnline by viewModel.isOnline.collectAsState()
+    val lastUpdatedText by viewModel.lastUpdatedText.collectAsState()
     val savedIds = savedItems.map { it.id }.toSet()
 
     val newsListState = rememberLazyListState()
@@ -164,103 +177,30 @@ fun DiscoveryScreen(
         else -> vacanciesListState
     }
 
+    var showCategoryMenu by remember { mutableStateOf(false) }
+    var showVacancyMenu by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .keyboardScrollable(activeListState, coroutineScope)
             .testTag("discovery_screen")
     ) {
-        // Search Input Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { viewModel.setSearchQuery(it) },
-            placeholder = { Text("Zoek op trefwoord, bron, archiefvormer of thema…", style = MaterialTheme.typography.bodySmall) },
-            leadingIcon = {
-                Icon(imageVector = Icons.Default.Search, contentDescription = "Zoeken")
-            },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Wissen")
-                        }
-                    }
-                    IconButton(
-                        onClick = { showHeritageModal = true },
-                        modifier = Modifier.testTag("search_bar_heritage_guide_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalance,
-                            contentDescription = "Erfgoedgids & RHC's",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(10.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .searchKeyboardNavigation(
-                    focusManager = focusManager,
-                    onDown = {
-                        coroutineScope.launch {
-                            activeListState.scrollBy(220f)
-                        }
-                    }
-                )
-                .testTag("discovery_search_input")
-        )
-
-        // Filter Chips row (Full width, comfortable spacing)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp)
-        ) {
-            if (selectedTab == 3) {
-                items(vacancyFilterOptions) { opt ->
-                    FilterChip(
-                        selected = selectedVacancyFilter == opt,
-                        onClick = { viewModel.setVacancyFilter(opt) },
-                        label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("vacancy_filter_$opt")
-                    )
-                }
-            } else {
-                items(categories) { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat,
-                        onClick = { viewModel.setCategoryFilter(cat) },
-                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-            }
+        if (!isOnline) {
+            OfflineNoticeBanner(
+                isOffline = true,
+                lastUpdatedText = lastUpdatedText
+            )
         }
-
-        // Section Tabs with ScrollableTabRow (never wraps words onto second line)
+        // Section Tabs at the very top (Main screen anchor)
         ScrollableTabRow(
             selectedTabIndex = selectedTab,
             edgePadding = 16.dp,
             containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary
+            contentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("discovery_tab_row")
         ) {
             tabs.forEachIndexed { index, title ->
                 Tab(
@@ -278,6 +218,267 @@ fun DiscoveryScreen(
                     },
                     modifier = Modifier.testTag("discovery_tab_$index")
                 )
+            }
+        }
+
+        // Unified Search & Contextual Filter Row (No stacked chip row below tabs!)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { viewModel.setSearchQuery(it) },
+                placeholder = {
+                    val hint = when (selectedTab) {
+                        0 -> "Zoek in vaknieuws…"
+                        1 -> "Zoek in themadossiers…"
+                        2 -> "Zoek in bronnen & akten…"
+                        else -> "Zoek in vacatures…"
+                    }
+                    Text(hint, style = MaterialTheme.typography.bodySmall)
+                },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Default.Search, contentDescription = "Zoeken")
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Wissen")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .searchKeyboardNavigation(
+                        focusManager = focusManager,
+                        onDown = {
+                            coroutineScope.launch {
+                                activeListState.scrollBy(220f)
+                            }
+                        }
+                    )
+                    .testTag("discovery_search_input")
+            )
+
+            // Contextual Action/Filter Button beside search
+            when (selectedTab) {
+                0 -> {
+                    // Vaknieuws: Thema dropdown filter button
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box {
+                        FilterChip(
+                            selected = selectedCategory != "Alle",
+                            onClick = { showCategoryMenu = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (selectedCategory == "Alle") "Thema" else selectedCategory,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.testTag("btn_news_category_filter")
+                        )
+
+                        DropdownMenu(
+                            expanded = showCategoryMenu,
+                            onDismissRequest = { showCategoryMenu = false }
+                        ) {
+                            categories.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(if (cat == "Alle") "Alle thema's" else cat) },
+                                    onClick = {
+                                        viewModel.setCategoryFilter(cat)
+                                        showCategoryMenu = false
+                                    },
+                                    leadingIcon = {
+                                        if (selectedCategory == cat) {
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                2 -> {
+                    // Archiefbronnen: Erfgoedgids & RHC's button
+                    Spacer(modifier = Modifier.width(8.dp))
+                    FilledTonalIconButton(
+                        onClick = { showHeritageModal = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("search_bar_heritage_guide_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountBalance,
+                            contentDescription = "Erfgoedgids & RHC's",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                3 -> {
+                    // Vacatures: Contractvorm filter button
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box {
+                        FilterChip(
+                            selected = selectedVacancyFilter != "Alle",
+                            onClick = { showVacancyMenu = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.WorkOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (selectedVacancyFilter == "Alle") "Contract" else selectedVacancyFilter,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.testTag("btn_vacancy_filter")
+                        )
+
+                        DropdownMenu(
+                            expanded = showVacancyMenu,
+                            onDismissRequest = { showVacancyMenu = false }
+                        ) {
+                            vacancyFilterOptions.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(if (opt == "Alle") "Alle contractvormen" else opt) },
+                                    onClick = {
+                                        viewModel.setVacancyFilter(opt)
+                                        showVacancyMenu = false
+                                    },
+                                    leadingIcon = {
+                                        if (selectedVacancyFilter == opt) {
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("vacancy_filter_$opt")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active filter indicator badge (gives user immediate clear feedback & one-tap reset)
+        if (selectedTab == 0 && selectedCategory != "Alle") {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Thema: $selectedCategory (${filteredNews.size} artikel${if (filteredNews.size != 1) "en" else ""})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { viewModel.setCategoryFilter("Alle") },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)
+                    ) {
+                        Text(
+                            text = "Wissen",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        } else if (selectedTab == 3 && selectedVacancyFilter != "Alle") {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Contract: $selectedVacancyFilter (${filteredVacancies.size} vacature${if (filteredVacancies.size != 1) "s" else ""})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { viewModel.setVacancyFilter("Alle") },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)
+                    ) {
+                        Text(
+                            text = "Wissen",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
 
@@ -506,10 +707,10 @@ fun DiscoveryScreen(
                                 isSaved = isSaved,
                                 onToggleSave = { viewModel.toggleSaveArchiveRecord(record, isSaved) },
                                 onOpenLink = {
-                                    try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(record.persistentUrl))
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {}
+                                    viewModel.openSecureLink(context, record.persistentUrl)
+                                },
+                                onClick = {
+                                    viewModel.selectArchiveRecord(record)
                                 }
                             )
                         }
@@ -598,7 +799,8 @@ fun ArchiveRecordCard(
     record: ArchiveRecord,
     isSaved: Boolean,
     onToggleSave: () -> Unit,
-    onOpenLink: () -> Unit
+    onOpenLink: () -> Unit,
+    onClick: () -> Unit = {}
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -607,6 +809,7 @@ fun ArchiveRecordCard(
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onClick() }
             .testTag("archive_record_${record.id}")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
