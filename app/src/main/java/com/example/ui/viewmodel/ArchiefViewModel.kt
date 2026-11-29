@@ -2,19 +2,18 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.util.link.LinkErrorState
-import com.example.util.link.LinkHealthResult
-import com.example.util.link.LinkSecurityManager
 import com.example.data.auth.GoogleAuthUiClient
-import com.example.data.auth.SignInResult
+import com.example.data.auth.GoogleSignInResult
 import com.example.data.local.ArchiefDatabase
 import com.example.data.local.PreferencesManager
 import com.example.data.local.RecentlyViewedEntity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.ArchivalUser
 import com.example.data.model.ArchiveRecord
+import com.example.data.model.ArchiveUiState
 import com.example.data.model.AssistantMessage
 import com.example.data.model.DossierItem
 import com.example.data.model.EventItem
@@ -22,30 +21,60 @@ import com.example.data.model.ForumReply
 import com.example.data.model.ForumTopic
 import com.example.data.model.HeritageOrganization
 import com.example.data.model.NewsItem
-import com.example.data.model.ArchiveUiState
 import com.example.data.model.ReportedTopic
 import com.example.data.model.UserPreferences
 import com.example.data.model.VacancyItem
+import com.example.data.repository.AiArticleSummary
 import com.example.data.repository.AiAssistantRepository
 import com.example.data.repository.ArchiefRepository
+import com.example.data.repository.FirestoreRepository
 import com.example.data.repository.UserPreferencesRepository
+import com.example.util.AppStrings
+import com.example.util.LocalizedStrings
 import com.example.util.NetworkMonitor
 import com.example.util.ShareUtil
 import com.example.util.changeAppLanguage
+import com.example.util.link.LinkErrorState
+import com.example.util.link.LinkHealthResult
+import com.example.util.link.LinkSecurityManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface AiSummaryUiState {
+    data object Idle : AiSummaryUiState
+    data object Loading : AiSummaryUiState
+    data class Success(val summary: AiArticleSummary) : AiSummaryUiState
+    data class Error(val message: String) : AiSummaryUiState
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class ArchiefViewModel(application: Application) : AndroidViewModel(application) {
 
+    companion object {
+        private const val TAG = "ArchiefViewModel"
+    }
+
     private val database = ArchiefDatabase.getDatabase(application)
-    val repository = ArchiefRepository(database)
+    val firestoreRepository = FirestoreRepository(application)
+    val repository = ArchiefRepository(database, firestoreRepository)
     val assistantRepository = AiAssistantRepository(database)
     val preferencesManager = PreferencesManager(application)
     val userPreferencesRepository = UserPreferencesRepository(application)
@@ -53,7 +82,7 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     private val networkMonitor = NetworkMonitor(application)
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
-    val lastUpdatedText: StateFlow<String> = repository.lastUpdatedDisplay
+    val lastUpdatedText: StateFlow<String> = repository.lastUpdatedTime
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -65,20 +94,55 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             initialValue = emptyList()
         )
 
-    private val _showLaunchAd = MutableStateFlow(true)
-    val showLaunchAd: StateFlow<Boolean> = _showLaunchAd.asStateFlow()
-
     private val _showHomePartnerBanner = MutableStateFlow(true)
     val showHomePartnerBanner: StateFlow<Boolean> = _showHomePartnerBanner.asStateFlow()
 
+    private val _firebaseUser = MutableStateFlow<FirebaseUser?>(Firebase.auth.currentUser)
+    val firebaseUser: StateFlow<FirebaseUser?> = _firebaseUser.asStateFlow()
+
+    private val _isVerifiedAdmin = MutableStateFlow(false)
+    val isVerifiedAdmin: StateFlow<Boolean> = _isVerifiedAdmin.asStateFlow()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        val user = auth.currentUser
+        _firebaseUser.value = user
+        if (user != null) {
+            syncAuthenticatedUser(user)
+        } else {
+            _isVerifiedAdmin.value = false
+        }
+    }
+
+    init {
+        Firebase.auth.addAuthStateListener(authStateListener)
+        Firebase.auth.currentUser?.let { syncAuthenticatedUser(it) }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        Firebase.auth.removeAuthStateListener(authStateListener)
         networkMonitor.unregister()
     }
 
-    fun dismissLaunchAd() {
-        _showLaunchAd.value = false
+    private fun syncAuthenticatedUser(user: FirebaseUser) {
+        viewModelScope.launch {
+            preferencesManager.setGoogleSignedIn(
+                signedIn = true,
+                email = user.email,
+                name = user.displayName ?: user.email?.substringBefore("@")
+            )
+            _isVerifiedAdmin.value = firestoreRepository.isVerifiedAdmin()
+            val rulesResult = firestoreRepository.ensureUserProfile()
+            rulesResult.getOrNull()?.let { cloudRulesAccepted ->
+                if (cloudRulesAccepted) {
+                    preferencesManager.setCommunityRulesAccepted(true)
+                }
+            }
+        }
     }
+
+    private fun currentStrings(): LocalizedStrings =
+        AppStrings.get(userPreferences.value.selectedLanguageCode)
 
     fun dismissHomePartnerBanner() {
         _showHomePartnerBanner.value = false
@@ -89,13 +153,13 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             _isRefreshing.value = true
             try {
                 if (!networkMonitor.checkCurrentConnectivity()) {
-                    _statusNotice.value = "Offline modus — geen live netwerkverbinding"
+                    _statusNotice.value = currentStrings().offlineNotice
                 } else {
                     val synced = repository.syncLatestArchiveData()
                     _statusNotice.value = if (synced) {
-                        "Archiefaanbod bijgewerkt met officiële feeds"
+                        "${currentStrings().onlineNoticePrefix} ${repository.lastUpdatedTime.value}"
                     } else {
-                        "Bronnen gecontroleerd (lokale cache actueel)"
+                        "${currentStrings().onlineNoticePrefix} ${repository.lastUpdatedTime.value}"
                     }
                 }
             } finally {
@@ -108,7 +172,13 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         return repository.fetchArchiveNewsState(location)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferencesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = UserPreferences()
+        )
+
     val uiState: StateFlow<ArchiveUiState> = userPreferencesRepository.userPreferencesFlow
         .flatMapLatest { prefs ->
             fetchArchiveNews(prefs.location)
@@ -125,23 +195,36 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             preferencesManager.setCountry(newLocation)
             preferencesManager.setLanguage(newLanguage)
             changeAppLanguage(newLanguage)
-            _statusNotice.value = "Regio: ${newLocation.uppercase()}, Taal: ${newLanguage.uppercase()}"
+            val s = AppStrings.get(newLanguage)
+            _statusNotice.value = "${s.countryLabel}: ${newLocation.uppercase()} • ${s.languageLabel}: ${newLanguage.uppercase()}"
         }
     }
 
-    val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferencesFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = UserPreferences()
-        )
+    private val cloudSavedItemsFlow: Flow<List<SavedItemEntity>> = _firebaseUser
+        .flatMapLatest { user ->
+            if (user == null) {
+                flowOf(emptyList())
+            } else {
+                firestoreRepository.observeSavedItems()
+                    .onEach { cloudItems -> repository.syncSavedItemsFromCloud(cloudItems) }
+                    .catch { error ->
+                        unwrapOrRethrowCancellation(error)
+                        emit(emptyList())
+                    }
+            }
+        }
 
-    val savedItems: StateFlow<List<SavedItemEntity>> = repository.savedItems
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    val savedItems: StateFlow<List<SavedItemEntity>> = combine(
+        repository.savedItems,
+        cloudSavedItemsFlow,
+        _firebaseUser
+    ) { local, cloud, user ->
+        if (user != null && cloud.isNotEmpty()) cloud else local
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     val newsItems: StateFlow<List<NewsItem>> = repository.newsItems
         .stateIn(
@@ -150,12 +233,51 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             initialValue = emptyList()
         )
 
-    val forumTopics: StateFlow<List<ForumTopic>> = repository.forumTopics
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    private val blockedUserIdsFlow: Flow<List<String>> =
+        database.moderationDao().getBlockedUserIds()
+
+    val forumTopics: StateFlow<List<ForumTopic>> = combine(
+        _firebaseUser.flatMapLatest { user ->
+            if (user == null) {
+                flowOf(emptyList())
+            } else {
+                firestoreRepository.observeActiveTopics()
+                    .catch { error ->
+                        unwrapOrRethrowCancellation(error)
+                        emit(emptyList())
+                    }
+            }
+        },
+        blockedUserIdsFlow
+    ) { topics, blockedIds ->
+        val blockedSet = blockedIds.toSet()
+        topics.filter { it.authorId !in blockedSet }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    fun observeRepliesForTopic(topicId: String): Flow<List<ForumReply>> {
+        if (topicId.isBlank()) return flowOf(emptyList())
+        return combine(
+            _firebaseUser.flatMapLatest { user ->
+                if (user == null) {
+                    flowOf(emptyList())
+                } else {
+                    firestoreRepository.observeActiveReplies(topicId)
+                        .catch { error ->
+                            unwrapOrRethrowCancellation(error)
+                            emit(emptyList())
+                        }
+                }
+            },
+            blockedUserIdsFlow
+        ) { replies, blockedIds ->
+            val blockedSet = blockedIds.toSet()
+            replies.filter { it.authorId !in blockedSet }
+        }
+    }
 
     val vacancies: StateFlow<List<VacancyItem>> = repository.vacancies
         .stateIn(
@@ -165,21 +287,60 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         )
 
     val heritageOrganizations: List<HeritageOrganization> = repository.heritageOrganizations
-    val archivalUsers: List<ArchivalUser> = repository.archivalUsers
 
-    val reportedTopics: StateFlow<List<ReportedTopic>> = repository.reportedTopics
+    val archivalUsers: StateFlow<List<ArchivalUser>> = combine(_firebaseUser, _isVerifiedAdmin) { user, admin ->
+        Pair(user, admin)
+    }.flatMapLatest { (user, admin) ->
+        if (user == null || !admin) {
+            flowOf(emptyList())
+        } else {
+            firestoreRepository.observeArchivalUsers(isAdmin = true)
+                .catch { error ->
+                    unwrapOrRethrowCancellation(error)
+                    emit(emptyList())
+                }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val reportedTopics: StateFlow<List<ReportedTopic>> = combine(_firebaseUser, _isVerifiedAdmin) { user, admin ->
+        Pair(user, admin)
+    }.flatMapLatest { (user, admin) ->
+        if (user == null) {
+            repository.reportedTopics
+        } else {
+            firestoreRepository.observeReports(isAdmin = admin)
+                .catch { error ->
+                    unwrapOrRethrowCancellation(error)
+                    emit(emptyList())
+                }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val assistantMessages: StateFlow<List<AssistantMessage>> = assistantRepository.messagesFlow
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-    val assistantMessages: StateFlow<List<AssistantMessage>> = assistantRepository.messages
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+    private val _streamingAssistantText = MutableStateFlow<String?>(null)
+    val streamingAssistantText: StateFlow<String?> = _streamingAssistantText.asStateFlow()
+
+    private val _assistantError = MutableStateFlow<String?>(null)
+    val assistantError: StateFlow<String?> = _assistantError.asStateFlow()
+
+    private val _lastFailedAssistantQuery = MutableStateFlow<String?>(null)
+
+    private val _articleSummaryStates = MutableStateFlow<Map<String, AiSummaryUiState>>(emptyMap())
+    val articleSummaryStates: StateFlow<Map<String, AiSummaryUiState>> = _articleSummaryStates.asStateFlow()
 
     // Auth Loading State
     private val _isAuthLoading = MutableStateFlow(false)
@@ -204,37 +365,31 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     private val _selectedVacancyItem = MutableStateFlow<VacancyItem?>(null)
     val selectedVacancyItem: StateFlow<VacancyItem?> = _selectedVacancyItem.asStateFlow()
 
-    private val _vacancyFilter = MutableStateFlow("Alle")
+    // Stable Filter Keys
+    private val _vacancyFilter = MutableStateFlow("ALL")
     val vacancyFilter: StateFlow<String> = _vacancyFilter.asStateFlow()
 
-    private val _heritageProvinceFilter = MutableStateFlow("Alle")
+    private val _heritageProvinceFilter = MutableStateFlow("ALL")
     val heritageProvinceFilter: StateFlow<String> = _heritageProvinceFilter.asStateFlow()
 
-    private val _isAdminMode = MutableStateFlow(false)
-    val isAdminMode: StateFlow<Boolean> = _isAdminMode.asStateFlow()
-
-    // Discovery Search State
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedCategoryFilter = MutableStateFlow("Alle")
+    private val _selectedCategoryFilter = MutableStateFlow("ALL")
     val selectedCategoryFilter: StateFlow<String> = _selectedCategoryFilter.asStateFlow()
 
-    // Agenda View State
     private val _isMonthView = MutableStateFlow(false)
     val isMonthView: StateFlow<Boolean> = _isMonthView.asStateFlow()
 
-    private val _agendaFilter = MutableStateFlow("Alle")
+    private val _agendaFilter = MutableStateFlow("ALL")
     val agendaFilter: StateFlow<String> = _agendaFilter.asStateFlow()
 
-    // Assistant Input State
     private val _assistantInput = MutableStateFlow("")
     val assistantInput: StateFlow<String> = _assistantInput.asStateFlow()
 
     private val _isAssistantThinking = MutableStateFlow(false)
     val isAssistantThinking: StateFlow<Boolean> = _isAssistantThinking.asStateFlow()
 
-    // Active Forum Channel & Forum Search
     private val _selectedChannel = MutableStateFlow("nl")
     val selectedChannel: StateFlow<String> = _selectedChannel.asStateFlow()
 
@@ -247,9 +402,16 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     private val _bookmarkedTopicIds = MutableStateFlow<Set<String>>(emptySet())
     val bookmarkedTopicIds: StateFlow<Set<String>> = _bookmarkedTopicIds.asStateFlow()
 
-    // Feedback Toast / Status Banner
     private val _statusNotice = MutableStateFlow<String?>(null)
     val statusNotice: StateFlow<String?> = _statusNotice.asStateFlow()
+
+    private fun unwrapOrRethrowCancellation(error: Throwable) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        Log.w(TAG, "Firestore stream notice", firestoreError ?: error)
+    }
 
     fun dismissNotice() {
         _statusNotice.value = null
@@ -293,7 +455,7 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     fun clearRecentlyViewed() {
         viewModelScope.launch {
             repository.clearRecentlyViewed()
-            _statusNotice.value = "Recent bekeken geschiedenis gewist"
+            _statusNotice.value = currentStrings().recentlyViewedCleared
         }
     }
 
@@ -305,21 +467,31 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         _heritageProvinceFilter.value = province
     }
 
-    fun toggleAdminMode() {
-        _isAdminMode.value = !_isAdminMode.value
-        _statusNotice.value = if (_isAdminMode.value) "Beheerdersmodus geactiveerd" else "Beheerdersmodus gedeactiveerd"
-    }
-
-    fun setAdminMode(enabled: Boolean) {
-        _isAdminMode.value = enabled
-        _statusNotice.value = if (enabled) "Beheerdersmodus geactiveerd" else "Beheerdersmodus gedeactiveerd"
+    fun resolveReport(report: ReportedTopic, removeContent: Boolean) {
+        val strings = currentStrings()
+        viewModelScope.launch {
+            if (_firebaseUser.value != null && _isVerifiedAdmin.value) {
+                val res = firestoreRepository.resolveReport(
+                    reportDocId = report.documentId,
+                    targetId = report.targetId,
+                    contentType = report.contentType,
+                    removeContent = removeContent
+                )
+                if (res.isSuccess) {
+                    _statusNotice.value = if (removeContent) strings.reportRemovedNotice else strings.reportApprovedNotice
+                } else {
+                    _statusNotice.value = "${strings.actionFailedPrefix} ${res.exceptionOrNull()?.localizedMessage ?: ""}"
+                }
+            } else {
+                _statusNotice.value = strings.authRequiredNotice
+            }
+        }
     }
 
     fun resolveReport(topicId: String, removeTopic: Boolean) {
-        viewModelScope.launch {
-            repository.resolveReportedTopic(topicId, removeTopic)
-            _statusNotice.value = if (removeTopic) "Bericht verwijderd uit forum" else "Melding goedgekeurd & afgesloten"
-        }
+        val match = reportedTopics.value.firstOrNull { it.topicId == topicId || it.documentId == topicId }
+            ?: ReportedTopic(topicId = topicId, topicTitle = topicId, authorName = "", reportReason = "", reportedTimestamp = "")
+        resolveReport(match, removeTopic)
     }
 
     fun resolveReport(topicId: String, action: String) {
@@ -328,13 +500,14 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleSaveVacancy(vacancy: VacancyItem, isCurrentlySaved: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             if (isCurrentlySaved) {
                 repository.removeItem(vacancy.id)
-                _statusNotice.value = "Vacature verwijderd uit leeslijst"
+                _statusNotice.value = strings.removedFromReadingList
             } else {
                 repository.saveVacancy(vacancy)
-                _statusNotice.value = "Vacature bewaard in leeslijst (offline)"
+                _statusNotice.value = strings.savedToReadingList
             }
         }
     }
@@ -364,22 +537,32 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleLikeTopic(topicId: String) {
+        val user = _firebaseUser.value ?: run {
+            _statusNotice.value = currentStrings().authRequiredNotice
+            return
+        }
+        if (user.uid.isBlank()) return
         val current = _likedTopicIds.value
-        if (current.contains(topicId)) {
-            _likedTopicIds.value = current - topicId
-        } else {
-            _likedTopicIds.value = current + topicId
+        val alreadyLiked = current.contains(topicId)
+        val delta = if (alreadyLiked) -1L else 1L
+        _likedTopicIds.value = if (alreadyLiked) current - topicId else current + topicId
+        viewModelScope.launch {
+            val result = firestoreRepository.toggleTopicLike(topicId, delta)
+            if (result.isFailure) {
+                _likedTopicIds.value = current
+            }
         }
     }
 
     fun toggleBookmarkTopic(topicId: String) {
+        val strings = currentStrings()
         val current = _bookmarkedTopicIds.value
         if (current.contains(topicId)) {
             _bookmarkedTopicIds.value = current - topicId
-            _statusNotice.value = "Onderwerp verwijderd uit opgeslagen gesprekken"
+            _statusNotice.value = strings.removedFromReadingList
         } else {
             _bookmarkedTopicIds.value = current + topicId
-            _statusNotice.value = "Onderwerp opgeslagen in favorieten"
+            _statusNotice.value = strings.savedToReadingList
         }
     }
 
@@ -389,131 +572,274 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     // Bookmark / Save actions
     fun toggleSaveNews(news: NewsItem, isCurrentlySaved: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             if (isCurrentlySaved) {
                 repository.removeItem(news.id)
-                _statusNotice.value = "Verwijderd uit bewaarde leeslijst"
+                _statusNotice.value = strings.removedFromReadingList
             } else {
                 repository.saveNewsItem(news)
-                _statusNotice.value = "Opgeslagen in leeslijst (offline beschikbaar)"
+                _statusNotice.value = strings.savedToReadingList
             }
         }
     }
 
     fun toggleSaveEvent(event: EventItem, isCurrentlySaved: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             if (isCurrentlySaved) {
                 repository.removeItem(event.id)
-                _statusNotice.value = "Activiteit verwijderd uit leeslijst"
+                _statusNotice.value = strings.removedFromReadingList
             } else {
                 repository.saveEventItem(event)
-                _statusNotice.value = "Activiteit bewaard (offline beschikbaar)"
+                _statusNotice.value = strings.savedToReadingList
             }
         }
     }
 
     fun toggleSaveDossier(dossier: DossierItem, isCurrentlySaved: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             if (isCurrentlySaved) {
                 repository.removeItem(dossier.id)
-                _statusNotice.value = "Dossier verwijderd uit leeslijst"
+                _statusNotice.value = strings.removedFromReadingList
             } else {
                 repository.saveDossierItem(dossier)
-                _statusNotice.value = "Dossier bewaard in leeslijst"
+                _statusNotice.value = strings.savedToReadingList
             }
         }
     }
 
     fun toggleSaveArchiveRecord(record: ArchiveRecord, isCurrentlySaved: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             if (isCurrentlySaved) {
                 repository.removeItem(record.id)
-                _statusNotice.value = "Archiefbron verwijderd uit leeslijst"
+                _statusNotice.value = strings.removedFromReadingList
             } else {
                 repository.saveArchiveRecord(record)
-                _statusNotice.value = "Archiefbron bewaard (met PID)"
+                _statusNotice.value = strings.savedToReadingList
             }
         }
     }
 
     fun removeSavedItem(id: String) {
+        val strings = currentStrings()
         viewModelScope.launch {
             repository.removeItem(id)
-            _statusNotice.value = "Item verwijderd"
+            _statusNotice.value = strings.removedFromReadingList
         }
     }
 
     // Community Actions
     fun acceptCommunityRules() {
+        val strings = currentStrings()
         viewModelScope.launch {
             preferencesManager.setCommunityRulesAccepted(true)
-            _statusNotice.value = "Gedragscode geaccepteerd"
+            if (_firebaseUser.value != null) {
+                firestoreRepository.updateCommunityRulesAccepted(true)
+            }
+            _statusNotice.value = strings.rulesAcceptedNotice
         }
     }
 
     fun createTopic(title: String, content: String, authorName: String, authorInstitution: String) {
+        val strings = currentStrings()
+        if (_firebaseUser.value == null) {
+            _statusNotice.value = strings.authRequiredNotice
+            return
+        }
         viewModelScope.launch {
-            repository.addTopic(_selectedChannel.value, title, content, authorName, authorInstitution)
-            _statusNotice.value = "Onderwerp geplaatst in het vakforum"
+            val result = firestoreRepository.createTopic(
+                channelId = _selectedChannel.value,
+                title = title,
+                content = content,
+                authorName = authorName,
+                authorInstitution = authorInstitution
+            )
+            if (result.isSuccess) {
+                _statusNotice.value = strings.topicCreatedNotice
+            } else {
+                _statusNotice.value = "${strings.actionFailedPrefix} ${result.exceptionOrNull()?.localizedMessage ?: ""}"
+            }
         }
     }
 
     fun addReplyToSelectedTopic(content: String, authorName: String, authorInstitution: String) {
         val topic = _selectedForumTopic.value ?: return
+        val strings = currentStrings()
+        if (_firebaseUser.value == null) {
+            _statusNotice.value = strings.authRequiredNotice
+            return
+        }
         viewModelScope.launch {
-            repository.addReply(topic.id, content, authorName, authorInstitution)
-            _statusNotice.value = "Reactie geplaatst"
+            val result = firestoreRepository.addReply(
+                topicId = topic.id,
+                content = content,
+                authorName = authorName,
+                authorInstitution = authorInstitution
+            )
+            if (result.isSuccess) {
+                _statusNotice.value = strings.replyAddedNotice
+            } else {
+                _statusNotice.value = "${strings.actionFailedPrefix} ${result.exceptionOrNull()?.localizedMessage ?: ""}"
+            }
         }
     }
 
-    fun reportContent(targetId: String, contentType: String, reason: String) {
+    fun reportContent(
+        targetId: String,
+        contentType: String,
+        reason: String,
+        topicTitle: String = "",
+        authorName: String = ""
+    ) {
+        val strings = currentStrings()
         viewModelScope.launch {
-            repository.reportContent(targetId, contentType, reason)
-            _statusNotice.value = "Melding ontvangen. Onze moderators beoordelen dit binnen 24 uur."
+            if (_firebaseUser.value != null) {
+                val res = firestoreRepository.submitReport(
+                    targetId = targetId,
+                    contentType = contentType,
+                    reason = reason,
+                    details = authorName,
+                    topicTitle = topicTitle,
+                    authorName = authorName
+                )
+                _statusNotice.value = if (res.isSuccess) {
+                    strings.reportSubmittedNotice
+                } else {
+                    "${strings.actionFailedPrefix} ${res.exceptionOrNull()?.localizedMessage ?: ""}"
+                }
+            } else {
+                _statusNotice.value = strings.authRequiredNotice
+            }
         }
     }
 
     fun blockUser(userId: String, userName: String) {
+        val strings = currentStrings()
         viewModelScope.launch {
             repository.blockUser(userId, userName)
-            _statusNotice.value = "Gebruiker $userName is geblokkeerd. Berichten verborgen."
+            _statusNotice.value = strings.userBlockedNotice
             if (_selectedForumTopic.value?.authorId == userId) {
                 _selectedForumTopic.value = null
             }
         }
     }
 
-    // AI Assistant Actions
+    // Firebase AI Logic (Streaming Chat & Structured Article Summaries)
     fun sendAssistantQuery(query: String) {
         val q = query.trim()
         if (q.isBlank()) return
+        val lang = userPreferences.value.selectedLanguageCode
+        val strings = currentStrings()
+
         _assistantInput.value = ""
+        _assistantError.value = null
+        _lastFailedAssistantQuery.value = null
+        _streamingAssistantText.value = null
         _isAssistantThinking.value = true
+
         viewModelScope.launch {
-            assistantRepository.sendMessage(q)
-            _isAssistantThinking.value = false
+            try {
+                val historySnapshot = assistantMessages.value
+                assistantRepository.saveUserMessage(q)
+
+                var finalText = ""
+                assistantRepository.streamAssistantResponse(
+                    question = q,
+                    languageCode = lang,
+                    history = historySnapshot
+                ).collect { partial ->
+                    finalText = partial
+                    _streamingAssistantText.value = partial
+                }
+
+                val citations = assistantRepository.extractRelevantCitations(q, finalText)
+                assistantRepository.saveAssistantMessage(finalText, citations)
+                _streamingAssistantText.value = null
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI Assistant timed out", e)
+                _streamingAssistantText.value = null
+                _lastFailedAssistantQuery.value = q
+                _assistantError.value = "${strings.aiErrorPrefix} Timeout (60s)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI Assistant failed", e)
+                _streamingAssistantText.value = null
+                _lastFailedAssistantQuery.value = q
+                _assistantError.value = "${strings.aiErrorPrefix} ${e.localizedMessage ?: "Error"}"
+            } finally {
+                _isAssistantThinking.value = false
+            }
+        }
+    }
+
+    fun retryLastAssistantQuery() {
+        val query = _lastFailedAssistantQuery.value ?: return
+        sendAssistantQuery(query)
+    }
+
+    fun requestArticleSummary(newsItem: NewsItem, forceRefresh: Boolean = false) {
+        val currentState = _articleSummaryStates.value[newsItem.id]
+        if (!forceRefresh && (currentState is AiSummaryUiState.Loading || currentState is AiSummaryUiState.Success)) {
+            return
+        }
+        val lang = userPreferences.value.selectedLanguageCode
+        val key = "${newsItem.id}_$lang"
+        if (!forceRefresh && _articleSummaryStates.value[key] is AiSummaryUiState.Success) {
+            _articleSummaryStates.value = _articleSummaryStates.value + (newsItem.id to _articleSummaryStates.value.getValue(key))
+            return
+        }
+
+        _articleSummaryStates.value = _articleSummaryStates.value + (newsItem.id to AiSummaryUiState.Loading)
+        viewModelScope.launch {
+            try {
+                val summary = assistantRepository.summarizeArticle(newsItem, lang)
+                val successState = AiSummaryUiState.Success(summary)
+                _articleSummaryStates.value = _articleSummaryStates.value +
+                    (newsItem.id to successState) +
+                    (key to successState)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI Summary timed out", e)
+                _articleSummaryStates.value = _articleSummaryStates.value +
+                    (newsItem.id to AiSummaryUiState.Error("Timeout (60s)"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI Summary failed", e)
+                _articleSummaryStates.value = _articleSummaryStates.value +
+                    (newsItem.id to AiSummaryUiState.Error(e.localizedMessage ?: "AI summary failed."))
+            }
         }
     }
 
     fun rateAssistantAnswer(messageId: String, isPositive: Boolean) {
+        val rating = if (isPositive) "POSITIVE" else "NEGATIVE"
         viewModelScope.launch {
-            assistantRepository.rateAnswer(messageId, isPositive)
-            _statusNotice.value = if (isPositive) "Bedankt voor uw positieve feedback" else "Feedback geregistreerd voor kwaliteitscontrole"
+            assistantRepository.rateMessage(messageId, rating)
+            _statusNotice.value = if (isPositive) currentStrings().rateHelpful else currentStrings().rateNotHelpful
         }
     }
 
     fun clearAssistantChat() {
         viewModelScope.launch {
             assistantRepository.clearHistory()
-            _statusNotice.value = "Gesprekshistorie gewist"
+            _assistantError.value = null
+            _streamingAssistantText.value = null
+            _lastFailedAssistantQuery.value = null
+            _statusNotice.value = currentStrings().clearChat
         }
     }
 
     // Settings & Quick Top-Bar Actions
     fun setCountry(code: String) {
+        val strings = currentStrings()
         viewModelScope.launch {
             preferencesManager.setCountry(code)
-            _statusNotice.value = "Regio: $code"
+            userPreferencesRepository.updateLocationAndLanguage(code.lowercase(), userPreferences.value.selectedLanguageCode)
+            _statusNotice.value = "${strings.countryLabel}: ${code.uppercase()}"
         }
     }
 
@@ -522,25 +848,22 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             preferencesManager.setLanguage(code)
             userPreferencesRepository.updateLocationAndLanguage(userPreferences.value.location, code)
             changeAppLanguage(code)
-            _statusNotice.value = "Taal: ${code.uppercase()}"
+            _articleSummaryStates.value = emptyMap()
+            val s = AppStrings.get(code)
+            _statusNotice.value = "${s.languageLabel}: ${code.uppercase()}"
         }
     }
 
     fun cycleNextLanguage() {
-        viewModelScope.launch {
-            val currentLang = userPreferences.value.selectedLanguageCode
-            val nextLang = when (currentLang) {
-                "nl" -> "en"
-                "en" -> "de"
-                "de" -> "fr"
-                "fr" -> "es"
-                else -> "nl"
-            }
-            preferencesManager.setLanguage(nextLang)
-            userPreferencesRepository.updateLocationAndLanguage(userPreferences.value.location, nextLang)
-            changeAppLanguage(nextLang)
-            _statusNotice.value = "Taal: ${nextLang.uppercase()}"
+        val currentLang = userPreferences.value.selectedLanguageCode
+        val nextLang = when (currentLang) {
+            "nl" -> "en"
+            "en" -> "de"
+            "de" -> "fr"
+            "fr" -> "es"
+            else -> "nl"
         }
+        setLanguage(nextLang)
     }
 
     fun setThemeMode(mode: String) {
@@ -554,75 +877,69 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleTheme(isCurrentlyDark: Boolean? = null) {
+        val strings = currentStrings()
         viewModelScope.launch {
             val currentMode = userPreferences.value.isDarkMode
             val isDark = currentMode ?: (isCurrentlyDark ?: false)
             val nextMode = if (isDark) "LIGHT" else "DARK"
             preferencesManager.setThemeMode(nextMode)
-            _statusNotice.value = if (nextMode == "DARK") "Donker thema geactiveerd" else "Licht thema geactiveerd"
+            _statusNotice.value = if (nextMode == "DARK") strings.themeDark else strings.themeLight
         }
     }
 
     fun setQuietHours(enabled: Boolean) {
+        val strings = currentStrings()
         viewModelScope.launch {
             preferencesManager.setQuietHours(enabled)
-            _statusNotice.value = if (enabled) "Rustige uren ingeschakeld" else "Rustige uren uitgeschakeld"
+            _statusNotice.value = "${strings.settingQuietHours}: ${if (enabled) "✓" else "✗"}"
         }
     }
 
-    /**
-     * Direct sign-in / registration with any Google Account (instant 1-click account creation).
-     * No date of birth, age checks, or redundant registration steps required.
-     */
-    fun signInWithGoogleAccount(email: String, displayName: String) {
+    fun attemptAutoSignIn(activityContext: Context) {
+        if (Firebase.auth.currentUser != null) return
         viewModelScope.launch {
-            _isAuthLoading.value = true
-            val cleanEmail = email.trim()
-            val cleanName = displayName.trim().ifBlank { 
-                cleanEmail.substringBefore("@").replace(".", " ").split(" ")
-                    .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
+            val result = googleAuthUiClient.attemptAutoSignIn(activityContext)
+            if (result is GoogleSignInResult.Success) {
+                syncAuthenticatedUser(result.user)
             }
-            preferencesManager.setGoogleSignedIn(true, cleanEmail, cleanName)
-            _statusNotice.value = "Aangemeld met Google: $cleanEmail"
-            _isAuthLoading.value = false
         }
     }
 
-    // Robust Google Authentication
-    fun signInWithGoogle() {
+    fun signInWithGoogle(activityContext: Context) {
+        val strings = currentStrings()
         viewModelScope.launch {
             _isAuthLoading.value = true
-            when (val result = googleAuthUiClient.signIn()) {
-                is SignInResult.Success -> {
-                    preferencesManager.setGoogleSignedIn(true, result.email, result.displayName)
-                    _statusNotice.value = "Aangemeld als ${result.displayName}"
+            try {
+                when (val result = googleAuthUiClient.signInInteractive(activityContext)) {
+                    is GoogleSignInResult.Success -> {
+                        syncAuthenticatedUser(result.user)
+                        _statusNotice.value = "${strings.signInSuccess}: ${result.user.email ?: result.user.displayName ?: ""}"
+                    }
+                    is GoogleSignInResult.Cancelled -> {
+                        _statusNotice.value = strings.signInCancelled
+                    }
+                    is GoogleSignInResult.Error -> {
+                        _statusNotice.value = "${strings.actionFailedPrefix} ${result.message}"
+                    }
                 }
-                is SignInResult.Error -> {
-                    _statusNotice.value = "Aanmelden mislukt: ${result.message}"
-                }
-                is SignInResult.Cancelled -> {
-                    _statusNotice.value = "Aanmelden geannuleerd"
-                }
+            } finally {
+                _isAuthLoading.value = false
             }
-            _isAuthLoading.value = false
         }
     }
 
     fun signOutFromGoogle() {
+        val strings = currentStrings()
         viewModelScope.launch {
             _isAuthLoading.value = true
-            googleAuthUiClient.signOut()
-            preferencesManager.setGoogleSignedIn(false)
-            _statusNotice.value = "Afgemeld bij ArchiefHub"
-            _isAuthLoading.value = false
-        }
-    }
-
-    fun toggleGoogleSignIn() {
-        if (userPreferences.value.isGoogleSignedIn) {
-            signOutFromGoogle()
-        } else {
-            signInWithGoogle()
+            try {
+                googleAuthUiClient.signOut()
+                preferencesManager.setGoogleSignedIn(false)
+                _isVerifiedAdmin.value = false
+                _statusNotice.value = strings.signedOutSuccess
+            } finally {
+                _isAuthLoading.value = false
+            }
         }
     }
 
@@ -632,64 +949,96 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         val viewed = recentlyViewed.value
         val msgCount = assistantMessages.value.size
         return buildString {
-            appendLine("=== ArchiefHub AVG / GDPR Gegevensexport ===")
-            appendLine("Land voorkeur: ${prefs.selectedCountryCode}")
-            appendLine("Taal voorkeur: ${prefs.selectedLanguageCode}")
-            appendLine("Donkere modus: ${prefs.isDarkMode ?: "Systeemstandaard"}")
-            appendLine("Rustige uren: ${prefs.quietHoursEnabled}")
-            appendLine("Google-account gekoppeld: ${prefs.isGoogleSignedIn}")
+            appendLine("=== ArchiefHub AVG / GDPR Data Export ===")
+            appendLine("Region: ${prefs.selectedCountryCode}")
+            appendLine("Language: ${prefs.selectedLanguageCode}")
+            appendLine("Dark mode: ${prefs.isDarkMode ?: "SYSTEM"}")
+            appendLine("Quiet hours: ${prefs.quietHoursEnabled}")
+            appendLine("Google Sign-In: ${prefs.isGoogleSignedIn}")
             if (prefs.isGoogleSignedIn) {
-                appendLine("Accountnaam: ${prefs.userName ?: "-"}")
-                appendLine("E-mail: ${prefs.userEmail ?: "-"}")
+                appendLine("Name: ${prefs.userName ?: "-"}")
+                appendLine("Email: ${prefs.userEmail ?: "-"}")
             }
             appendLine()
-            appendLine("Bewaarde leeslijst (${saved.size} items):")
+            appendLine("Reading list (${saved.size}):")
             saved.forEach { appendLine("- [${it.itemType}] ${it.title} (${it.sourceName})") }
             appendLine()
-            appendLine("Recent bekeken (${viewed.size} items):")
+            appendLine("Recently viewed (${viewed.size}):")
             viewed.forEach { appendLine("- [${it.itemType}] ${it.title} (${it.sourceName})") }
             appendLine()
-            appendLine("Lokale Archief-Assistent berichten: $msgCount")
-            appendLine("Server-tracking: Uitgeschakeld (gegevens staan lokaal op uw apparaat)")
+            appendLine("Assistant messages: $msgCount")
         }
     }
 
     fun exportUserData(context: Context? = null) {
+        val lang = userPreferences.value.selectedLanguageCode
         val exportText = buildAvgExportText()
         if (context != null) {
             ShareUtil.shareText(
                 context = context,
-                subject = "ArchiefHub AVG Gegevensexport",
+                subject = "ArchiefHub AVG / GDPR Export",
                 body = exportText,
-                chooserTitle = "AVG Gegevensexport opslaan of delen"
+                languageCode = lang
             )
         }
-        _statusNotice.value = "AVG Gegevensexport gereed (lokaal opgeslagen gegevens geëxporteerd)."
+        _statusNotice.value = currentStrings().exportDataBtn
     }
 
     fun submitBugReport(category: String, description: String) {
         val cleanDesc = description.trim()
         if (cleanDesc.isBlank()) return
+        val strings = currentStrings()
         viewModelScope.launch {
-            val reporter = userPreferences.value.userName ?: "Gebruiker"
-            repository.reportContent(
-                targetId = "bug_${System.currentTimeMillis()}",
-                contentType = "BUG_REPORT",
-                reason = "[$category] $cleanDesc",
-                details = "Gemeld door: $reporter"
-            )
-            _statusNotice.value = "Melding ontvangen. Bedankt voor uw feedback!"
+            val reporter = userPreferences.value.userName ?: "User"
+            val targetId = "bug_${System.currentTimeMillis()}"
+            if (_firebaseUser.value != null) {
+                val res = firestoreRepository.submitReport(
+                    targetId = targetId,
+                    contentType = "BUG_REPORT",
+                    reason = "[$category] $cleanDesc",
+                    details = reporter,
+                    topicTitle = category,
+                    authorName = reporter
+                )
+                _statusNotice.value = if (res.isSuccess) {
+                    strings.bugReportSubmittedNotice
+                } else {
+                    "${strings.actionFailedPrefix} ${res.exceptionOrNull()?.localizedMessage ?: ""}"
+                }
+            } else {
+                repository.reportContent(
+                    targetId = targetId,
+                    contentType = "BUG_REPORT",
+                    reason = "[$category] $cleanDesc",
+                    details = reporter
+                )
+                _statusNotice.value = strings.bugReportSubmittedNotice
+            }
         }
     }
 
     fun deleteAccount() {
+        val strings = currentStrings()
         viewModelScope.launch {
-            googleAuthUiClient.signOut()
-            preferencesManager.clearAllData()
-            repository.clearSavedItems()
-            repository.clearRecentlyViewed()
-            assistantRepository.clearHistory()
-            _statusNotice.value = "Account en lokale gegevens conform AVG succesvol gewist."
+            _isAuthLoading.value = true
+            try {
+                if (_firebaseUser.value != null) {
+                    val cloudDeleteResult = firestoreRepository.deleteUserProfile()
+                    if (cloudDeleteResult.isFailure) {
+                        _statusNotice.value = strings.accountDeleteError
+                        return@launch
+                    }
+                }
+                googleAuthUiClient.signOut()
+                preferencesManager.clearAllData()
+                repository.clearSavedItems()
+                repository.clearRecentlyViewed()
+                assistantRepository.clearHistory()
+                _isVerifiedAdmin.value = false
+                _statusNotice.value = strings.accountDeletedSuccess
+            } finally {
+                _isAuthLoading.value = false
+            }
         }
     }
 
@@ -705,22 +1054,30 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reportBrokenLink(url: String) {
+        val strings = currentStrings()
         viewModelScope.launch {
-            repository.reportContent(
-                targetId = url,
-                contentType = "BROKEN_LINK",
-                reason = "Verbroken link gemeld: $url",
-                details = url
-            )
+            if (_firebaseUser.value != null) {
+                firestoreRepository.submitReport(
+                    targetId = url,
+                    contentType = "BROKEN_LINK",
+                    reason = "Broken link: $url",
+                    details = url,
+                    topicTitle = url,
+                    authorName = userPreferences.value.userName ?: "User"
+                )
+            } else {
+                repository.reportContent(
+                    targetId = url,
+                    contentType = "BROKEN_LINK",
+                    reason = "Broken link: $url",
+                    details = url
+                )
+            }
+            _statusNotice.value = strings.reportSubmittedNotice
+            dismissLinkError()
         }
-        _statusNotice.value = "Bedankt! Verbroken link gemeld aan de redactie."
-        dismissLinkError()
     }
 
-    /**
-     * Centralized secure link opener with pre-check health validation and Chrome Custom Tabs.
-     * Prevents raw 404 errors by offering smart fallback routing.
-     */
     fun openSecureLink(context: Context, rawUrlOrKey: String) {
         viewModelScope.launch {
             _isCheckingLink.value = true
@@ -735,7 +1092,7 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                             fallbackUrl = result.fallbackUrl,
                             domainName = result.domainName,
                             statusCode = result.statusCode,
-                            errorDescription = "Pagina niet gevonden op de server (HTTP 404)."
+                            errorDescription = "HTTP ${result.statusCode}"
                         )
                     }
                     is LinkHealthResult.ServerError -> {
@@ -744,7 +1101,7 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                             fallbackUrl = result.fallbackUrl,
                             domainName = result.domainName,
                             statusCode = result.statusCode,
-                            errorDescription = "Serverfout bij broninstelling (HTTP ${result.statusCode})."
+                            errorDescription = "HTTP ${result.statusCode}"
                         )
                     }
                     is LinkHealthResult.Unreachable -> {
@@ -757,8 +1114,18 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                LinkSecurityManager.openSecureCustomTab(context, rawUrlOrKey)
+                val secureUrl = LinkSecurityManager.enforceHttps(rawUrlOrKey)
+                val (fallbackUrl, domainName) = LinkSecurityManager.getFallbackUrlFor(secureUrl)
+                _linkErrorState.value = LinkErrorState(
+                    originalUrl = secureUrl,
+                    fallbackUrl = fallbackUrl,
+                    domainName = domainName,
+                    statusCode = null,
+                    errorDescription = e.localizedMessage ?: "Link check failed"
+                )
             } finally {
                 _isCheckingLink.value = false
             }

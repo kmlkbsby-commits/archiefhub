@@ -1,12 +1,16 @@
 package com.example.ui.community
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -27,21 +33,21 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.AlertDialog
-import com.example.ui.components.ArchiefToastBanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -52,97 +58,176 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.auth.findActivity
+import com.example.data.model.ForumTopic
+import com.example.ui.components.ArchiefPillTabRow
+import com.example.ui.components.ArchiefToastBanner
+import com.example.ui.components.ArchiefWideDialog
 import com.example.ui.components.adaptiveScroll
 import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.mouseDragScroll
 import com.example.ui.components.searchKeyboardNavigation
-import kotlinx.coroutines.launch
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.data.model.ForumReply
-import com.example.data.model.ForumTopic
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.util.AppStrings
+import com.example.util.LocalizedStrings
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CommunityScreen(
     viewModel: ArchiefViewModel,
     modifier: Modifier = Modifier
 ) {
-    val preferences by viewModel.userPreferences.collectAsState()
+    val context = LocalContext.current
+    val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val firebaseUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
+    val isAuthLoading by viewModel.isAuthLoading.collectAsStateWithLifecycle()
+
+    val lang = preferences.selectedLanguageCode
+    val strings = AppStrings.get(lang)
     val currentCountry = preferences.selectedCountryCode.lowercase()
 
-    val regionalChannel = when (currentCountry) {
-        "fr" -> Pair("fr", "France (AAF & Archives Nationales)")
-        "es" -> Pair("es", "España (Archiveros Españoles)")
-        "de" -> Pair("de", "Deutschland (VdA & Bundesarchiv)")
-        "uk" -> Pair("uk", "UK & Ireland (ARA)")
-        else -> null
+    val channelIds = remember(currentCountry) {
+        val base = listOf("nl", "int", "tech")
+        if (currentCountry in listOf("fr", "es", "de", "uk")) {
+            listOf(currentCountry) + base
+        } else {
+            base
+        }
     }
 
-    val baseChannels = listOf(
-        Pair("nl", "Nederland (KVAN & KIA)"),
-        Pair("int", "Internationaal"),
-        Pair("tech", "Digitaal Bewaren & Standaarden")
-    )
+    val selectedChannel by viewModel.selectedChannel.collectAsStateWithLifecycle()
+    val allTopics by viewModel.forumTopics.collectAsStateWithLifecycle()
+    val forumSearchQuery by viewModel.forumSearchQuery.collectAsStateWithLifecycle()
+    val likedTopicIds by viewModel.likedTopicIds.collectAsStateWithLifecycle()
+    val bookmarkedTopicIds by viewModel.bookmarkedTopicIds.collectAsStateWithLifecycle()
 
-    val channels = if (regionalChannel != null && regionalChannel.first != "nl") {
-        listOf(regionalChannel) + baseChannels
-    } else {
-        baseChannels
-    }
-
-    val selectedChannel by viewModel.selectedChannel.collectAsState()
-    val allTopics by viewModel.forumTopics.collectAsState()
-    val forumSearchQuery by viewModel.forumSearchQuery.collectAsState()
-    val likedTopicIds by viewModel.likedTopicIds.collectAsState()
-    val bookmarkedTopicIds by viewModel.bookmarkedTopicIds.collectAsState()
-
-    androidx.compose.runtime.LaunchedEffect(preferences.selectedCountryCode) {
+    LaunchedEffect(preferences.selectedCountryCode) {
         val code = preferences.selectedCountryCode.lowercase()
         if (code in listOf("fr", "es", "de", "uk")) {
             viewModel.setSelectedChannel(code)
         }
     }
 
-    var showAuthRequiredDialog by remember { mutableStateOf(false) }
+    if (firebaseUser == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .testTag("community_screen"),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp),
+                border = CardDefaults.outlinedCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("community_google_signin_gate")
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .size(32.dp)
+                        )
+                    }
+                    Text(
+                        text = strings.communityTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = strings.signInRequiredTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = strings.signInRequiredBody,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = { viewModel.signInWithGoogle(context.findActivity() ?: context) },
+                        enabled = !isAuthLoading,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("btn_community_google_signin")
+                    ) {
+                        if (isAuthLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = strings.signInWithGoogleBtn,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     var showRulesDialog by remember { mutableStateOf(false) }
     var showNewTopicDialog by remember { mutableStateOf(false) }
     var reportingTopic by remember { mutableStateOf<ForumTopic?>(null) }
+    var blockingTopic by remember { mutableStateOf<ForumTopic?>(null) }
+
     val topicListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    var blockingTopic by remember { mutableStateOf<ForumTopic?>(null) }
 
     val activeChannelTopics = allTopics.filter { topic ->
         val matchesChannel = topic.channelId == selectedChannel
         val matchesSearch = forumSearchQuery.isBlank() ||
-                topic.title.contains(forumSearchQuery, ignoreCase = true) ||
-                topic.content.contains(forumSearchQuery, ignoreCase = true) ||
-                topic.authorName.contains(forumSearchQuery, ignoreCase = true)
+            topic.title.contains(forumSearchQuery, ignoreCase = true) ||
+            topic.content.contains(forumSearchQuery, ignoreCase = true) ||
+            topic.authorName.contains(forumSearchQuery, ignoreCase = true)
         matchesChannel && matchesSearch
     }
 
@@ -153,32 +238,61 @@ fun CommunityScreen(
             .testTag("community_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Channel Tabs
-            ScrollableTabRow(
-                selectedTabIndex = channels.indexOfFirst { it.first == selectedChannel }.coerceAtLeast(0),
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary,
-                edgePadding = 20.dp
-            ) {
-                channels.forEachIndexed { index, (id, label) ->
-                    Tab(
-                        selected = selectedChannel == id,
-                        onClick = { viewModel.setSelectedChannel(id) },
-                        text = {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selectedChannel == id) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 14.sp
-                                )
+            val selectedChannelIdx = channelIds.indexOfFirst { it == selectedChannel }.coerceAtLeast(0)
+            ArchiefPillTabRow(
+                items = channelIds,
+                selectedIndex = selectedChannelIdx,
+                labelFor = { id -> strings.localizeChannel(id) },
+                tagFor = { _, id -> "community_channel_$id" },
+                onSelect = { _, id -> viewModel.setSelectedChannel(id) },
+                rowTag = "community_channel_row"
+            )
+
+            if (!preferences.communityRulesAccepted) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = HeritageGoldDark,
+                                modifier = Modifier.size(18.dp)
                             )
-                        },
-                        modifier = Modifier.testTag("community_channel_$id")
-                    )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.rulesBannerText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TextButton(
+                            onClick = { showRulesDialog = true },
+                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Text(
+                                text = strings.acceptRulesBtn,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
                 }
             }
 
-            // Real-time Forum Search Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,14 +303,14 @@ fun CommunityScreen(
                     onValueChange = { viewModel.setForumSearchQuery(it) },
                     placeholder = {
                         Text(
-                            text = "Zoek in discussies en vakgenoten…",
+                            text = strings.searchTopicsHint,
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp)
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Zoek forum",
+                            contentDescription = strings.searchTopicsHint,
                             modifier = Modifier.size(18.dp)
                         )
                     },
@@ -205,7 +319,7 @@ fun CommunityScreen(
                             IconButton(onClick = { viewModel.setForumSearchQuery("") }) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
-                                    contentDescription = "Wissen",
+                                    contentDescription = strings.clearAll,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -224,16 +338,13 @@ fun CommunityScreen(
                         .searchKeyboardNavigation(
                             focusManager = focusManager,
                             onDown = {
-                                coroutineScope.launch {
-                                    topicListState.scrollBy(220f)
-                                }
+                                coroutineScope.launch { topicListState.scrollBy(220f) }
                             }
                         )
                         .testTag("forum_search_input")
                 )
             }
 
-            // Topics List
             if (activeChannelTopics.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -251,34 +362,26 @@ fun CommunityScreen(
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = if (forumSearchQuery.isNotBlank()) "Geen onderwerpen gevonden voor „$forumSearchQuery”" else "Nog geen onderwerpen in dit kanaal",
+                            text = if (forumSearchQuery.isNotBlank()) strings.emptyResults else strings.noTopicsFound,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Start als eerste een inhoudelijk vakoverleg over archiefbeheer, wetgeving of digitalisering.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
                         Button(
                             onClick = {
-                                if (!preferences.isGoogleSignedIn) {
-                                    showAuthRequiredDialog = true
-                                } else if (!preferences.communityRulesAccepted) {
+                                if (!preferences.communityRulesAccepted) {
                                     showRulesDialog = true
                                 } else {
                                     showNewTopicDialog = true
                                 }
                             },
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Nieuw onderwerp starten")
+                            Text(strings.newTopicBtn)
                         }
                     }
                 }
@@ -300,6 +403,7 @@ fun CommunityScreen(
                             topic = topic,
                             isLiked = isLiked,
                             isBookmarked = isBookmarked,
+                            strings = strings,
                             onToggleLike = { viewModel.toggleLikeTopic(topic.id) },
                             onToggleBookmark = { viewModel.toggleBookmarkTopic(topic.id) },
                             onClick = { viewModel.selectForumTopic(topic) },
@@ -315,12 +419,9 @@ fun CommunityScreen(
             }
         }
 
-        // FAB: New Topic (Gated: requires Google Sign-In & Code of Conduct acceptance)
         FloatingActionButton(
             onClick = {
-                if (!preferences.isGoogleSignedIn) {
-                    showAuthRequiredDialog = true
-                } else if (!preferences.communityRulesAccepted) {
+                if (!preferences.communityRulesAccepted) {
                     showRulesDialog = true
                 } else {
                     showNewTopicDialog = true
@@ -333,276 +434,329 @@ fun CommunityScreen(
                 .padding(20.dp)
                 .testTag("fab_new_topic")
         ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Nieuw gesprek")
+            Icon(imageVector = Icons.Default.Add, contentDescription = strings.newTopicBtn)
         }
     }
 
-    // Google Sign-In Required Dialog for Community Posting
-    if (showAuthRequiredDialog) {
-        AlertDialog(
-            onDismissRequest = { showAuthRequiredDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Aanmelden vereist",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-            },
-            text = {
-                Text(
-                    text = "Om onderwerpen of reacties te plaatsen op het vakforum is een geverifieerd Google-account vereist conform het communitybeleid.",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAuthRequiredDialog = false
-                        viewModel.signInWithGoogle()
-                    },
-                    modifier = Modifier.testTag("btn_auth_required_signin")
-                ) {
-                    Text("Aanmelden met Google")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAuthRequiredDialog = false }) {
-                    Text("Annuleren")
-                }
-            }
-        )
-    }
-
-    // Community Rules Acceptance Dialog
     if (showRulesDialog) {
-        AlertDialog(
+        ArchiefWideDialog(
             onDismissRequest = { showRulesDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "ArchiefHub Gedragscode",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+            maxWidth = 520.dp,
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.rulesModalTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showRulesDialog = false },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
                 }
             },
-            text = {
-                Text(
-                    text = "Om deel te nemen aan het vakforum vragen wij alle professionals akkoord te gaan met collegiaal respect, bronvermelding en AVG-naleving.",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            confirmButton = {
+            actions = {
+                TextButton(
+                    onClick = { showRulesDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
                 Button(
                     onClick = {
                         viewModel.acceptCommunityRules()
                         showRulesDialog = false
                         showNewTopicDialog = true
                     },
-                    modifier = Modifier.testTag("btn_accept_rules")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_accept_rules")
                 ) {
-                    Text("Ik ga akkoord")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRulesDialog = false }) {
-                    Text("Annuleren")
+                    Text(strings.confirm)
                 }
             }
-        )
+        ) {
+            Text(
+                text = strings.rulesModalBody,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            )
+        }
     }
 
-    // Create New Topic Dialog
     if (showNewTopicDialog) {
         var newTitle by remember { mutableStateOf("") }
         var newContent by remember { mutableStateOf("") }
-        var newAuthorName by remember { mutableStateOf(preferences.userName ?: "") }
+        var newAuthorName by remember {
+            mutableStateOf(
+                firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+                    ?: preferences.userName
+                    ?: ""
+            )
+        }
         var newAuthorOrg by remember { mutableStateOf("") }
 
-        AlertDialog(
+        ArchiefWideDialog(
             onDismissRequest = { showNewTopicDialog = false },
-            title = {
-                Text(
-                    text = "Nieuw onderwerp starten",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = newTitle,
-                        onValueChange = { newTitle = it },
-                        label = { Text("Titel") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .testTag("input_topic_title")
+                    Text(
+                        text = strings.newTopicModalTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = newContent,
-                        onValueChange = { newContent = it },
-                        label = { Text("Uw vraag of stelling") },
-                        minLines = 3,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .testTag("input_topic_content")
-                    )
-                    OutlinedTextField(
-                        value = newAuthorName,
-                        onValueChange = { newAuthorName = it },
-                        label = { Text("Uw naam") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                    )
-                    OutlinedTextField(
-                        value = newAuthorOrg,
-                        onValueChange = { newAuthorOrg = it },
-                        label = { Text("Organisatie") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    IconButton(
+                        onClick = { showNewTopicDialog = false },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
                 }
             },
-            confirmButton = {
+            actions = {
+                TextButton(
+                    onClick = { showNewTopicDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
                 Button(
                     onClick = {
                         if (newTitle.isNotBlank() && newContent.isNotBlank()) {
-                            val cleanAuthor = newAuthorName.trim().ifBlank { "Archiefprofessional" }
-                            val cleanOrg = newAuthorOrg.trim().ifBlank { "Onafhankelijk" }
+                            val cleanAuthor = newAuthorName.trim().ifBlank { "ArchiefHub Member" }
+                            val cleanOrg = newAuthorOrg.trim().ifBlank { "Community" }
                             viewModel.createTopic(newTitle, newContent, cleanAuthor, cleanOrg)
                             showNewTopicDialog = false
                         }
                     },
                     enabled = newTitle.isNotBlank() && newContent.isNotBlank(),
-                    modifier = Modifier.testTag("btn_submit_topic")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_submit_topic")
                 ) {
-                    Text("Plaatsen")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNewTopicDialog = false }) {
-                    Text("Annuleren")
+                    Text(strings.publishTopicBtn)
                 }
             }
-        )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    label = { Text(strings.topicTitleLabel) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("input_topic_title")
+                )
+                OutlinedTextField(
+                    value = newContent,
+                    onValueChange = { newContent = it },
+                    label = { Text(strings.topicContentLabel) },
+                    minLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("input_topic_content")
+                )
+                OutlinedTextField(
+                    value = newAuthorName,
+                    onValueChange = { newAuthorName = it },
+                    label = { Text(strings.accountSection) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = newAuthorOrg,
+                    onValueChange = { newAuthorOrg = it },
+                    label = { Text(strings.institutionLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
-    // Report Dialog
     reportingTopic?.let { topic ->
-        var selectedReason by remember { mutableStateOf("Ongepaste inhoud") }
-        val reasons = listOf("Ongepaste inhoud", "Spam of reclame", "Auteursrechtschending", "Desinformatie")
+        val reasons = strings.reportReasons
+        var selectedReason by remember { mutableStateOf(reasons.first()) }
+        var extraDetails by remember { mutableStateOf("") }
 
-        AlertDialog(
+        ArchiefWideDialog(
             onDismissRequest = { reportingTopic = null },
-            title = {
-                Text(
-                    text = "Bericht melden bij moderatie",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                Column {
-                    reasons.forEach { r ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedReason = r }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            RadioButton(selected = selectedReason == r, onClick = { selectedReason = r })
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = r, style = MaterialTheme.typography.bodyMedium)
-                        }
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.reportModalTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { reportingTopic = null },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
                     }
                 }
             },
-            confirmButton = {
+            actions = {
+                TextButton(
+                    onClick = { reportingTopic = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
                 Button(
                     onClick = {
-                        viewModel.reportContent(topic.id, "FORUM_TOPIC", selectedReason)
+                        val fullReason = if (extraDetails.isNotBlank()) {
+                            "$selectedReason: ${extraDetails.trim()}"
+                        } else {
+                            selectedReason
+                        }
+                        viewModel.reportContent(
+                            targetId = topic.id,
+                            contentType = "FORUM_TOPIC",
+                            reason = fullReason,
+                            topicTitle = topic.title,
+                            authorName = topic.authorName
+                        )
                         reportingTopic = null
                     },
-                    modifier = Modifier.testTag("btn_confirm_report")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_confirm_report")
                 ) {
-                    Text("Melden")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { reportingTopic = null }) {
-                    Text("Annuleren")
+                    Text(strings.submitReportBtn)
                 }
             }
-        )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                reasons.forEach { reason ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { selectedReason = reason }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(selected = selectedReason == reason, onClick = { selectedReason = reason })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = reason, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+                OutlinedTextField(
+                    value = extraDetails,
+                    onValueChange = { extraDetails = it },
+                    label = { Text(strings.reportDetailsHint) },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
-    // Block User Dialog
     blockingTopic?.let { topic ->
-        AlertDialog(
+        ArchiefWideDialog(
             onDismissRequest = { blockingTopic = null },
-            title = {
-                Text(
-                    text = "Gebruiker blokkeren?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
+            maxWidth = 500.dp,
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.blockConfirmTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { blockingTopic = null },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
+                }
             },
-            text = {
-                Text(
-                    text = "Weet u zeker dat u ${topic.authorName} wilt blokkeren? Berichten van deze auteur worden direct verborgen.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
+            actions = {
+                TextButton(
+                    onClick = { blockingTopic = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
                 Button(
                     onClick = {
                         viewModel.blockUser(topic.authorId, topic.authorName)
                         blockingTopic = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("btn_confirm_block")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_confirm_block")
                 ) {
-                    Text("Blokkeren")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { blockingTopic = null }) {
-                    Text("Annuleren")
+                    Text(strings.confirmBlockBtn)
                 }
             }
-        )
+        ) {
+            Text(
+                text = "${topic.authorName} — ${strings.blockConfirmBody}",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
     }
 
-    // Active Topic Detail Modal
-    val selectedTopic by viewModel.selectedForumTopic.collectAsState()
+    val selectedTopic by viewModel.selectedForumTopic.collectAsStateWithLifecycle()
     selectedTopic?.let { topic ->
         TopicDetailModal(
             topic = topic,
             viewModel = viewModel,
+            strings = strings,
             onClose = { viewModel.selectForumTopic(null) }
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TopicCard(
     topic: ForumTopic,
     isLiked: Boolean,
     isBookmarked: Boolean,
+    strings: LocalizedStrings,
     onToggleLike: () -> Unit,
     onToggleBookmark: () -> Unit,
     onClick: () -> Unit,
@@ -623,7 +777,6 @@ fun TopicCard(
             .testTag("topic_card_${topic.id}")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            // Author header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -636,7 +789,7 @@ fun TopicCard(
                     if (topic.isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
-                            contentDescription = "Vastgepind",
+                            contentDescription = strings.pinnedBadge,
                             tint = HeritageGoldDark,
                             modifier = Modifier
                                 .size(14.dp)
@@ -647,7 +800,7 @@ fun TopicCard(
                         text = "${topic.authorName} • ${topic.authorInstitution}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -656,11 +809,13 @@ fun TopicCard(
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(48.dp).testTag("btn_topic_options_${topic.id}")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("btn_topic_options_${topic.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Opties",
+                            contentDescription = strings.reportTopicAction,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -669,7 +824,7 @@ fun TopicCard(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Rapporteer bericht") },
+                            text = { Text(strings.reportTopicAction) },
                             leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 menuExpanded = false
@@ -677,7 +832,7 @@ fun TopicCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Blokkeer auteur") },
+                            text = { Text(strings.blockUserAction) },
                             leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 menuExpanded = false
@@ -690,7 +845,6 @@ fun TopicCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Topic Title in 20sp Bold
             Text(
                 text = topic.title,
                 style = MaterialTheme.typography.titleMedium.copy(
@@ -703,7 +857,6 @@ fun TopicCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Topic Content in 16sp Sans-Serif
             Text(
                 text = topic.content,
                 style = MaterialTheme.typography.bodyLarge.copy(
@@ -718,33 +871,33 @@ fun TopicCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Footer controls: Timestamp, Like Heart, Comment Count, Bookmark
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = topic.timestamp,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    verticalArrangement = Arrangement.Center,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Like Button (Interactive Heart)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable { onToggleLike() }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                             .testTag("btn_like_topic_${topic.id}")
                     ) {
                         Icon(
                             imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (isLiked) "Vind ik niet meer leuk" else "Vind ik leuk",
+                            contentDescription = null,
                             tint = if (isLiked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -756,10 +909,11 @@ fun TopicCard(
                         )
                     }
 
-                    // Comment Count
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Forum,
@@ -769,13 +923,12 @@ fun TopicCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = topic.repliesCount.toString(),
+                            text = strings.repliesCountLabel(topic.repliesCount),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    // Bookmark / Save Topic Button
                     IconButton(
                         onClick = onToggleBookmark,
                         modifier = Modifier
@@ -784,7 +937,7 @@ fun TopicCard(
                     ) {
                         Icon(
                             imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = if (isBookmarked) "Opgeslagen in favorieten" else "Bewaar onderwerp",
+                            contentDescription = if (isBookmarked) strings.saved else strings.save,
                             tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -795,38 +948,50 @@ fun TopicCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TopicDetailModal(
     topic: ForumTopic,
     viewModel: ArchiefViewModel,
+    strings: LocalizedStrings,
     onClose: () -> Unit
 ) {
-    val replies by viewModel.repository.getRepliesForTopic(topic.id).collectAsState(initial = emptyList())
-    val preferences by viewModel.userPreferences.collectAsState()
-    val statusNotice by viewModel.statusNotice.collectAsState()
+    val context = LocalContext.current
+    val replies by viewModel.observeRepliesForTopic(topic.id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val firebaseUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
+    val statusNotice by viewModel.statusNotice.collectAsStateWithLifecycle()
     var replyText by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ArchiefWideDialog(
         onDismissRequest = onClose,
-        title = {
-            Column {
-                ArchiefToastBanner(
-                    message = statusNotice,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                )
+        topBanner = {
+            ArchiefToastBanner(
+                message = statusNotice,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            )
+        },
+        header = {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Vakdiscussie",
+                        text = strings.communityTitle,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = HeritageGoldDark
+                        color = HeritageGoldDark,
+                        modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onClose) { Text("Sluiten") }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -839,155 +1004,167 @@ fun TopicDetailModal(
                 )
             }
         },
-        text = {
-            Column(
+        actions = {
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(strings.close)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "${topic.authorName} • ${topic.authorInstitution}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = topic.content,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = strings.repliesCountLabel(replies.size),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val repliesListState = rememberLazyListState()
+            val modalScope = rememberCoroutineScope()
+
+            LazyColumn(
+                state = repliesListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 280.dp, max = 440.dp)
+                    .weight(1f, fill = false)
+                    .heightIn(min = 120.dp, max = 360.dp)
+                    .mouseDragScroll(repliesListState, modalScope),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Topic content
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                if (replies.isEmpty()) {
+                    item {
                         Text(
-                            text = "${topic.authorName} • ${topic.authorInstitution}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            text = strings.noTopicsFound,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = topic.content,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Reacties (${replies.size}):",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val repliesListState = rememberLazyListState()
-                val modalScope = rememberCoroutineScope()
-
-                // Replies List
-                LazyColumn(
-                    state = repliesListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .mouseDragScroll(repliesListState, modalScope),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (replies.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Nog geen reacties. Deel als eerste uw vakervaring!",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-                        }
-                    } else {
-                        items(replies, key = { it.id }) { rep ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = CardDefaults.outlinedCardBorder(),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "${rep.authorName} (${rep.authorInstitution}) • ${rep.timestamp}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = rep.content,
-                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Reply composer (Gated: requires Google Sign-In)
-                if (!preferences.isGoogleSignedIn) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Meld u aan met Google om te reageren.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Button(
-                                onClick = { viewModel.signInWithGoogle() },
-                                modifier = Modifier.testTag("btn_modal_signin_to_reply")
-                            ) {
-                                Text("Aanmelden", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = replyText,
-                            onValueChange = { replyText = it },
-                            placeholder = { Text("Plaats een reactie…", style = MaterialTheme.typography.bodyMedium) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("input_reply_text"),
-                            maxLines = 2
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = {
-                                if (replyText.isNotBlank()) {
-                                    viewModel.addReplyToSelectedTopic(
-                                        content = replyText,
-                                        authorName = preferences.userName?.takeIf { it.isNotBlank() } ?: "Archiefprofessional",
-                                        authorInstitution = "Lid"
-                                    )
-                                    replyText = ""
-                                }
-                            },
-                            enabled = replyText.isNotBlank(),
-                            modifier = Modifier.testTag("btn_send_reply")
+                    items(replies, key = { it.id }) { rep ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = CardDefaults.outlinedCardBorder(),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Plaats reactie",
-                                tint = if (replyText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "${rep.authorName} (${rep.authorInstitution}) • ${rep.timestamp}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = rep.content,
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {}
-    )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (firebaseUser == null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.signInRequiredTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                        Button(
+                            onClick = { viewModel.signInWithGoogle(context.findActivity() ?: context) },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_modal_signin_to_reply")
+                        ) {
+                            Text(strings.signInWithGoogleBtn, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = replyText,
+                        onValueChange = { replyText = it },
+                        placeholder = { Text(strings.replyPlaceholder, style = MaterialTheme.typography.bodyMedium) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_reply_text"),
+                        maxLines = 2
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            if (replyText.isNotBlank()) {
+                                val displayAuthor = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+                                    ?: preferences.userName?.takeIf { it.isNotBlank() }
+                                    ?: "ArchiefHub Member"
+                                viewModel.addReplyToSelectedTopic(
+                                    content = replyText,
+                                    authorName = displayAuthor,
+                                    authorInstitution = "Community"
+                                )
+                                replyText = ""
+                            }
+                        },
+                        enabled = replyText.isNotBlank(),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("btn_send_reply")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = strings.sendReplyBtn
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

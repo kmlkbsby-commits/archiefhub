@@ -4,24 +4,30 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,176 +40,176 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.util.AppStrings
 import com.example.util.link.LinkErrorState
 
-/**
- * Intelligent 404 and Broken Link Fallback Modal.
- * Prevents users from getting stuck on raw 404 error pages.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArchiefLinkErrorDialog(
     errorState: LinkErrorState,
+    languageCode: String = "nl",
     onDismiss: () -> Unit,
     onOpenFallback: (String) -> Unit,
     onForceOpen: (String) -> Unit,
     onReportBroken: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val strings = AppStrings.get(languageCode)
 
-    AlertDialog(
+    ArchiefWideDialog(
         onDismissRequest = onDismiss,
-        icon = {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.size(52.dp)
-            ) {
-                BoxCenter {
-                    Icon(
-                        imageVector = Icons.Default.LinkOff,
-                        contentDescription = "Verbroken link",
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-            }
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Archiefbron Niet Gevonden",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Status: ${errorState.statusCode?.let { "HTTP $it" } ?: "Onbereikbaar"}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        },
-        text = {
-            Column(
+        maxWidth = 540.dp,
+        header = {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.LinkOff,
+                                contentDescription = strings.linkErrorTitle,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "🏛️ Broninstelling:",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            text = strings.linkErrorTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = errorState.domainName,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                            text = errorState.statusCode?.let { "HTTP $it" } ?: errorState.errorDescription,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                }
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = strings.holdingInstitution,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = errorState.domainName,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                    )
+                }
+            }
 
-                Text(
-                    text = "De specifieke webpagina of archiefakte die u probeert te openen is mogelijk verplaatst, hernoemd of tijdelijk offline.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(
+                text = strings.linkErrorBody,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = { onOpenFallback(errorState.fallbackUrl) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_link_fallback_main"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
-
+            ) {
+                Icon(
+                    imageVector = Icons.Default.OpenInBrowser,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Om te voorkomen dat u vastloopt op een 'Pagina niet gevonden' foutmelding, kunt u direct naar het officiële hoofddomein van de instelling navigeren.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "${strings.openFallbackBtn} (${errorState.domainName})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
-        },
-        confirmButton = {
-            Column(
+
+            OutlinedButton(
+                onClick = { onForceOpen(errorState.originalUrl) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_link_force_open")
+            ) {
+                Text(
+                    text = strings.openAnywayBtn,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Primary action: Navigate to reliable fallback
-                Button(
-                    onClick = { onOpenFallback(errorState.fallbackUrl) },
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = ClipData.newPlainText("Archive link", errorState.originalUrl)
+                        clipboard?.setPrimaryClip(clip)
+                    },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_link_fallback_main"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_link_copy")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInBrowser,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Naar hoofddomein (${errorState.domainName})",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("URL", style = MaterialTheme.typography.labelSmall)
                 }
 
-                // Secondary action: Force open original URL
-                OutlinedButton(
-                    onClick = { onForceOpen(errorState.originalUrl) },
+                TextButton(
+                    onClick = { onReportBroken(errorState.originalUrl) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_link_force_open")
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_link_report")
                 ) {
-                    Text(
-                        text = "Toch originele link openen",
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    Icon(imageVector = Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.reportBrokenLinkBtn, style = MaterialTheme.typography.labelSmall)
                 }
 
-                // Auxiliary action row: Copy & Report
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    TextButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = ClipData.newPlainText("Archief link", errorState.originalUrl)
-                            clipboard?.setPrimaryClip(clip)
-                        },
-                        modifier = Modifier.testTag("btn_link_copy")
-                    ) {
-                        Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Kopieer", style = MaterialTheme.typography.labelSmall)
-                    }
-
-                    TextButton(
-                        onClick = { onReportBroken(errorState.originalUrl) },
-                        modifier = Modifier.testTag("btn_link_report")
-                    ) {
-                        Icon(imageVector = Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Meld fout", style = MaterialTheme.typography.labelSmall)
-                    }
-
-                    TextButton(onClick = onDismiss) {
-                        Text("Sluiten", style = MaterialTheme.typography.labelSmall)
-                    }
+                    Text(strings.close, style = MaterialTheme.typography.labelSmall)
                 }
             }
-        },
-        dismissButton = null
-    )
-}
-
-@Composable
-private fun BoxCenter(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
+        }
     }
 }

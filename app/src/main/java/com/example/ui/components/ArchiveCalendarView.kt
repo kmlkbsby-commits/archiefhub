@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +24,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,20 +40,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.HeritageGoldDark
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.ui.theme.HeritageGoldDark
+import com.example.util.AppStrings
+import com.example.util.LocalizedDateFormatter
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArchiveCalendarView(
     events: List<LocalDate> = emptyList(),
+    languageCode: String = "nl",
     modifier: Modifier = Modifier,
     onDateSelected: (LocalDate) -> Unit = {}
 ) {
+    val strings = AppStrings.get(languageCode)
     var today by remember { mutableStateOf(LocalDate.now()) }
     var selectedDate by remember { mutableStateOf(today) }
     var currentMonth by remember { mutableStateOf(YearMonth.from(today)) }
@@ -63,12 +67,8 @@ fun ArchiveCalendarView(
             val wasCurrentMonth = currentMonth == YearMonth.from(today)
             val wasTodaySelected = selectedDate == today
             today = newToday
-            if (wasCurrentMonth) {
-                currentMonth = YearMonth.from(newToday)
-            }
-            if (wasTodaySelected) {
-                selectedDate = newToday
-            }
+            if (wasCurrentMonth) currentMonth = YearMonth.from(newToday)
+            if (wasTodaySelected) selectedDate = newToday
         }
     }
 
@@ -85,7 +85,6 @@ fun ArchiveCalendarView(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header with Today label and Month navigation
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,17 +92,17 @@ fun ArchiveCalendarView(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Vandaag: ${com.example.util.DutchDateFormatter.formatFullDate(today)}",
+                        text = "${strings.todayLabel}: ${LocalizedDateFormatter.formatFullDate(today, languageCode)}",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = com.example.util.DutchDateFormatter.formatYearMonth(currentMonth),
+                        text = LocalizedDateFormatter.formatYearMonth(currentMonth, languageCode),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -112,22 +111,22 @@ fun ArchiveCalendarView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { currentMonth = currentMonth.minusMonths(1) },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Vorige maand",
+                            contentDescription = strings.prevMonthCd,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
                         onClick = { currentMonth = currentMonth.plusMonths(1) },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Volgende maand",
+                            contentDescription = strings.nextMonthCd,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -137,8 +136,7 @@ fun ArchiveCalendarView(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Weekday Column Headers (Monday to Sunday)
-            val weekDayLabels = listOf("Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo")
+            val weekDayLabels = LocalizedDateFormatter.getWeekdayHeaders(languageCode)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -159,9 +157,8 @@ fun ArchiveCalendarView(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Calendar Days Matrix
             val firstDayOfMonth = currentMonth.atDay(1)
-            val firstDayOfWeek = firstDayOfMonth.dayOfWeek.value // 1 (Mon) to 7 (Sun)
+            val firstDayOfWeek = firstDayOfMonth.dayOfWeek.value
             val daysInMonth = currentMonth.lengthOfMonth()
 
             val totalCells = ((firstDayOfWeek - 1 + daysInMonth + 6) / 7) * 7
@@ -185,7 +182,7 @@ fun ArchiveCalendarView(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .height(48.dp)
                                     .padding(2.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
@@ -238,12 +235,11 @@ fun ArchiveCalendarView(
                 }
             }
 
-            // Legend Footer
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -254,7 +250,7 @@ fun ArchiveCalendarView(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Vandaag",
+                        text = strings.calendarLegendToday,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -269,7 +265,7 @@ fun ArchiveCalendarView(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Vakevenement / Cursus",
+                        text = strings.calendarLegendEvent,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

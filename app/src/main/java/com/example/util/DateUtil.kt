@@ -1,24 +1,18 @@
 package com.example.util
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/**
- * Checks whether content (news article, event, or announcement) is considered "NEW".
- * If published within the last 48 hours (2 days), returns true.
- */
 fun isContentNew(publishedAt: LocalDateTime): Boolean {
     val now = LocalDateTime.now()
     val hoursBetween = ChronoUnit.HOURS.between(publishedAt, now)
-    // Eğer 48 saatten (2 günden) az bir süre geçmişse true döner ve "YENİ" etiketi görünür
     return hoursBetween in 0..48
 }
 
-/**
- * Convenience overload for epoch timestamp in milliseconds.
- */
 fun isContentNew(publishedEpochMillis: Long): Boolean {
     val publishedAt = LocalDateTime.ofInstant(
         Instant.ofEpochMilli(publishedEpochMillis),
@@ -28,58 +22,78 @@ fun isContentNew(publishedEpochMillis: Long): Boolean {
 }
 
 /**
- * Deterministic and standardized Dutch date formatter.
- * Independent of Android ICU version, Locale quirks, or index boundaries.
- * Correctly handles month transitions, year transitions, and month abbreviations.
+ * Deterministic multi-language date formatter (nl, en, de, fr, es) independent of ICU locale quirks.
  */
-object DutchDateFormatter {
-    private val MONTH_ABBREVIATIONS = arrayOf(
-        "Jan", "Feb", "Mrt", "Apr", "Mei", "Jun",
-        "Jul", "Aug", "Sep", "Okt", "Nov", "Dec"
+object LocalizedDateFormatter {
+    private val MONTHS_ABBR = mapOf(
+        "nl" to arrayOf("Jan", "Feb", "Mrt", "Apr", "Mei", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dec"),
+        "en" to arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+        "de" to arrayOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"),
+        "fr" to arrayOf("Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"),
+        "es" to arrayOf("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
     )
 
-    private val MONTH_FULL_NAMES = arrayOf(
-        "januari", "februari", "maart", "april", "mei", "juni",
-        "juli", "augustus", "september", "oktober", "november", "december"
+    private val MONTHS_FULL = mapOf(
+        "nl" to arrayOf("januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"),
+        "en" to arrayOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"),
+        "de" to arrayOf("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"),
+        "fr" to arrayOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"),
+        "es" to arrayOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
     )
 
-    private val WEEKDAY_ABBREVIATIONS = arrayOf(
-        "MA", "DI", "WO", "DO", "VR", "ZA", "ZO"
+    private val WEEKDAYS_ABBR = mapOf(
+        "nl" to arrayOf("MA", "DI", "WO", "DO", "VR", "ZA", "ZO"),
+        "en" to arrayOf("MO", "TU", "WE", "TH", "FR", "SA", "SU"),
+        "de" to arrayOf("MO", "DI", "MI", "DO", "FR", "SA", "SO"),
+        "fr" to arrayOf("LU", "MA", "ME", "JE", "VE", "SA", "DI"),
+        "es" to arrayOf("LU", "MA", "MI", "JU", "VI", "SÁ", "DO")
     )
 
-    fun getMonthAbbr(monthValue: Int): String {
-        return if (monthValue in 1..12) MONTH_ABBREVIATIONS[monthValue - 1] else ""
+    private fun key(languageCode: String): String {
+        val norm = languageCode.lowercase()
+        return if (norm in MONTHS_ABBR) norm else "nl"
     }
 
-    fun getMonthFullName(monthValue: Int): String {
-        return if (monthValue in 1..12) MONTH_FULL_NAMES[monthValue - 1] else ""
+    fun getMonthAbbr(monthValue: Int, languageCode: String = "nl"): String {
+        val arr = MONTHS_ABBR[key(languageCode)] ?: return ""
+        return if (monthValue in 1..12) arr[monthValue - 1] else ""
     }
 
-    fun getWeekdayAbbr(date: java.time.LocalDate): String {
-        val dayIndex = date.dayOfWeek.value - 1 // 0 (Mon) to 6 (Sun)
-        return if (dayIndex in 0..6) WEEKDAY_ABBREVIATIONS[dayIndex] else ""
+    fun getMonthFullName(monthValue: Int, languageCode: String = "nl"): String {
+        val arr = MONTHS_FULL[key(languageCode)] ?: return ""
+        return if (monthValue in 1..12) arr[monthValue - 1] else ""
     }
 
-    /**
-     * Standardized "Day and Month" label (e.g. "12 Nov", "4 Nov", "31 Okt", "1 Dec").
-     * Never produces dots, numbers, or index-based formatting anomalies.
-     */
-    fun formatDayMonth(date: java.time.LocalDate): String {
-        return "${date.dayOfMonth} ${getMonthAbbr(date.monthValue)}"
+    fun getWeekdayHeaders(languageCode: String = "nl"): List<String> {
+        return (WEEKDAYS_ABBR[key(languageCode)] ?: WEEKDAYS_ABBR.getValue("nl")).toList()
     }
 
-    /**
-     * Standardized full Dutch date label (e.g. "12 november 2026").
-     */
-    fun formatFullDate(date: java.time.LocalDate): String {
-        return "${date.dayOfMonth} ${getMonthFullName(date.monthValue)} ${date.year}"
+    fun getWeekdayAbbr(date: LocalDate, languageCode: String = "nl"): String {
+        val arr = WEEKDAYS_ABBR[key(languageCode)] ?: return ""
+        val dayIndex = date.dayOfWeek.value - 1
+        return if (dayIndex in 0..6) arr[dayIndex] else ""
     }
 
-    /**
-     * Standardized month and year header (e.g. "November 2026").
-     */
-    fun formatYearMonth(yearMonth: java.time.YearMonth): String {
-        val mName = getMonthFullName(yearMonth.monthValue).replaceFirstChar { it.uppercase() }
+    fun formatDayMonth(date: LocalDate, languageCode: String = "nl"): String {
+        return "${date.dayOfMonth} ${getMonthAbbr(date.monthValue, languageCode)}"
+    }
+
+    fun formatFullDate(date: LocalDate, languageCode: String = "nl"): String {
+        return "${date.dayOfMonth} ${getMonthFullName(date.monthValue, languageCode)} ${date.year}"
+    }
+
+    fun formatYearMonth(yearMonth: YearMonth, languageCode: String = "nl"): String {
+        val mName = getMonthFullName(yearMonth.monthValue, languageCode)
+            .replaceFirstChar { it.uppercase() }
         return "$mName ${yearMonth.year}"
     }
+}
+
+object DutchDateFormatter {
+    fun getMonthAbbr(monthValue: Int): String = LocalizedDateFormatter.getMonthAbbr(monthValue, "nl")
+    fun getMonthFullName(monthValue: Int): String = LocalizedDateFormatter.getMonthFullName(monthValue, "nl")
+    fun getWeekdayAbbr(date: LocalDate): String = LocalizedDateFormatter.getWeekdayAbbr(date, "nl")
+    fun formatDayMonth(date: LocalDate): String = LocalizedDateFormatter.formatDayMonth(date, "nl")
+    fun formatFullDate(date: LocalDate): String = LocalizedDateFormatter.formatFullDate(date, "nl")
+    fun formatYearMonth(yearMonth: YearMonth): String = LocalizedDateFormatter.formatYearMonth(yearMonth, "nl")
 }

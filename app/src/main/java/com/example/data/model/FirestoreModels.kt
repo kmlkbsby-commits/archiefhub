@@ -1,0 +1,199 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.example.data.local.SavedItemEntity
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreUser(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val institution: String = "",
+    val role: String = "MEMBER",
+    val photoUrl: String? = null,
+    val rulesAccepted: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toArchivalUser(): ArchivalUser {
+        val formatter = SimpleDateFormat("dd-MM-yyyy", Locale.ROOT)
+        val joined = createdAt?.toDate()?.let { formatter.format(it) } ?: "2026"
+        return ArchivalUser(
+            id = userId.ifBlank { id },
+            name = displayName.ifBlank { email.substringBefore("@").ifBlank { "Member" } },
+            title = if (role == "ADMIN") "Platform Moderator" else "Archivist / Member",
+            institution = institution.ifBlank { "ArchiefHub Community" },
+            email = email,
+            role = role,
+            isVerified = true,
+            joinedDate = joined,
+            status = "ACTIVE"
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreSavedItem(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val itemType: String = "NEWS",
+    val title: String = "",
+    val summary: String = "",
+    val content: String = "",
+    val sourceName: String = "",
+    val sourceUrl: String = "",
+    val dateDisplay: String = "",
+    val category: String = "",
+    val country: String = "NL",
+    val rights: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toSavedItemEntity(): SavedItemEntity {
+        return SavedItemEntity(
+            id = id,
+            itemType = normalizeLocalItemType(itemType),
+            title = title,
+            summary = summary,
+            content = content,
+            sourceName = sourceName,
+            sourceUrl = sourceUrl,
+            dateDisplay = dateDisplay,
+            category = category,
+            country = country,
+            rights = rights,
+            savedTimestamp = updatedAt?.toDate()?.time ?: createdAt?.toDate()?.time ?: System.currentTimeMillis()
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreTopic(
+    @DocumentId val id: String = "",
+    val channelId: String = "nl",
+    val title: String = "",
+    val content: String = "",
+    val authorName: String = "",
+    val authorInstitution: String = "",
+    val authorId: String = "",
+    val repliesCount: Long = 0L,
+    val likesCount: Long = 0L,
+    val pinned: Boolean = false,
+    val status: String = "ACTIVE",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toForumTopic(): ForumTopic {
+        val ts = formatFirestoreTimestamp(createdAt)
+        return ForumTopic(
+            id = id,
+            channelId = channelId,
+            title = title,
+            content = content,
+            authorName = authorName,
+            authorInstitution = authorInstitution,
+            timestamp = ts,
+            repliesCount = repliesCount.coerceAtLeast(0L).toInt(),
+            likesCount = likesCount.coerceAtLeast(0L).toInt(),
+            isDemo = false,
+            isPinned = pinned,
+            authorId = authorId
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreReply(
+    @DocumentId val id: String = "",
+    val topicId: String = "",
+    val content: String = "",
+    val authorName: String = "",
+    val authorInstitution: String = "",
+    val authorId: String = "",
+    val status: String = "ACTIVE",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toForumReply(): ForumReply {
+        return ForumReply(
+            id = id,
+            topicId = topicId,
+            authorName = authorName,
+            authorInstitution = authorInstitution,
+            content = content,
+            timestamp = formatFirestoreTimestamp(createdAt),
+            authorId = authorId
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreReport(
+    @DocumentId val id: String = "",
+    val targetId: String = "",
+    val contentType: String = "FORUM_TOPIC",
+    val reason: String = "",
+    val details: String = "",
+    val topicTitle: String = "",
+    val authorName: String = "",
+    val reporterId: String = "",
+    val status: String = "PENDING",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toReportedTopic(): ReportedTopic {
+        val formatted = createdAt?.toDate()?.let {
+            SimpleDateFormat("dd-MM HH:mm", Locale.ROOT).format(it)
+        } ?: ""
+        return ReportedTopic(
+            topicId = id.ifBlank { targetId },
+            topicTitle = topicTitle.ifBlank { "${contentType}: $targetId" },
+            authorName = authorName.ifBlank { details.ifBlank { reporterId } },
+            reportReason = reason,
+            reportedTimestamp = formatted,
+            status = status,
+            documentId = id,
+            targetId = targetId,
+            contentType = contentType
+        )
+    }
+}
+
+fun normalizeFirestoreSavedItemType(rawType: String): String {
+    return when (rawType.trim().uppercase(Locale.ROOT)) {
+        "ARCHIVE_RECORD", "RECORD" -> "RECORD"
+        "NEWS" -> "NEWS"
+        "DOSSIER" -> "DOSSIER"
+        "EVENT" -> "EVENT"
+        "VACANCY" -> "VACANCY"
+        else -> "NEWS"
+    }
+}
+
+fun normalizeLocalItemType(rawType: String): String {
+    return when (rawType.trim().uppercase(Locale.ROOT)) {
+        "RECORD", "ARCHIVE_RECORD" -> ContentType.ARCHIVE_RECORD.name
+        "DOSSIER" -> ContentType.DOSSIER.name
+        "EVENT" -> ContentType.EVENT.name
+        "VACANCY" -> ContentType.VACANCY.name
+        else -> ContentType.NEWS.name
+    }
+}
+
+private fun formatFirestoreTimestamp(timestamp: Timestamp?): String {
+    val date = timestamp?.toDate() ?: Date()
+    return SimpleDateFormat("dd-MM HH:mm", Locale.ROOT).format(date)
+}

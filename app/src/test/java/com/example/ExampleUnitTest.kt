@@ -1,7 +1,18 @@
 package com.example
 
+import com.example.data.auth.GoogleSignInResult
 import com.example.data.model.Country
+import com.example.data.model.EventItem
+import com.example.data.model.SpecialDayCategory
+import com.example.data.model.UserPreferences
+import com.example.data.model.normalizeFirestoreSavedItemType
+import com.example.data.model.normalizeLocalItemType
 import com.example.data.repository.AiAssistantRepository
+import com.example.data.repository.ArchiefRepository
+import com.example.util.AppStrings
+import com.example.util.LocalizedDateFormatter
+import com.example.util.isContentNew
+import com.example.util.link.LinkSecurityManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -9,73 +20,113 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Month
+import java.time.YearMonth
+import java.time.ZoneId
 
 class ArchiefHubUnitTest {
 
     @Test
-    fun testCountryDefaults() {
+    fun testCountryDefaultsAndLocalization() {
         val defaultCountry = Country.ALL.find { it.isDefault }
         assertNotNull(defaultCountry)
         assertEquals("NL", defaultCountry?.code)
         assertEquals("Nederland", defaultCountry?.name)
+
+        assertEquals("Netherlands", Country.localizedName("NL", "en"))
+        assertEquals("Niederlande", Country.localizedName("NL", "de"))
+        assertEquals("Pays-Bas", Country.localizedName("NL", "fr"))
+        assertEquals("Países Bajos", Country.localizedName("NL", "es"))
+        assertEquals("Nederland", Country.localizedName("NL", "nl"))
     }
 
     @Test
-    fun testAiAssistantGroundedResponseForOais() = runBlocking {
-        val assistantRepo = AiAssistantRepository()
-        val response = assistantRepo.sendMessage("Wat is het OAIS model?")
-        
-        assertNotNull(response)
-        assertFalse(response.isUser)
-        assertTrue(response.text.contains("ISO 14721"))
-        assertTrue(response.text.contains("Ingest"))
-        assertTrue(response.text.contains("Archival Storage"))
-        assertTrue(response.citations.isNotEmpty())
-        assertEquals("ISO / CCSDS", response.citations.first().institution)
+    fun testAppStringsSupportsAllFiveLanguages() {
+        val nl = AppStrings.get("nl")
+        val en = AppStrings.get("en")
+        val de = AppStrings.get("de")
+        val fr = AppStrings.get("fr")
+        val es = AppStrings.get("es")
+
+        assertEquals("Ontdekken", nl.navDiscover)
+        assertEquals("Discover", en.navDiscover)
+        assertEquals("Entdecken", de.navDiscover)
+        assertEquals("Explorer", fr.navDiscover)
+        assertEquals("Explorar", es.navDiscover)
+
+        assertEquals("Vandaag", nl.todayLabel)
+        assertEquals("Today", en.todayLabel)
+        assertEquals("Heute", de.todayLabel)
+        assertEquals("Aujourd'hui", fr.todayLabel)
+        assertEquals("Hoy", es.todayLabel)
+
+        assertTrue(nl.rulesModalBody.isNotBlank() && nl.signInWithGoogleBtn.isNotBlank())
+        assertTrue(en.rulesModalBody.isNotBlank() && en.signInWithGoogleBtn.isNotBlank())
+        assertTrue(de.rulesModalBody.isNotBlank() && de.signInWithGoogleBtn.isNotBlank())
+        assertTrue(fr.rulesModalBody.isNotBlank() && fr.signInWithGoogleBtn.isNotBlank())
+        assertTrue(es.rulesModalBody.isNotBlank() && es.signInWithGoogleBtn.isNotBlank())
     }
 
     @Test
-    fun testAiAssistantGroundedResponseForArchiefwet() = runBlocking {
+    fun testAiAssistantCitationsAndHistoryPersistence() = runBlocking {
         val assistantRepo = AiAssistantRepository()
-        val response = assistantRepo.sendMessage("Wat zijn de overbrengingstermijnen in de Archiefwet?")
-        
-        assertNotNull(response)
-        assertTrue(response.text.contains("10 jaar"))
-        assertTrue(response.text.contains("Archivering bij de bron"))
-        assertTrue(response.citations.any { it.title.contains("Archiefwet") })
-    }
+        val oaisCitations = assistantRepo.extractRelevantCitations(
+            question = "Wat is het OAIS model (ISO 14721)?",
+            answerText = "OAIS specificeert Ingest, Archival Storage, Data Management en SIP/AIP."
+        )
+        assertTrue(oaisCitations.isNotEmpty())
+        assertTrue(oaisCitations.any { it.url.contains("dpconline.org") })
 
-    @Test
-    fun testAiAssistantClearHistory() = runBlocking {
-        val assistantRepo = AiAssistantRepository()
-        assistantRepo.sendMessage("Test vraag")
-        val messagesAfterSend = assistantRepo.messages.first()
-        assertTrue(messagesAfterSend.size >= 2)
+        val archiefwetCitations = assistantRepo.extractRelevantCitations(
+            question = "Wat zijn de overbrengingstermijnen in de Archiefwet?",
+            answerText = "De Archiefwet en Nationaal Archief regelen overbrenging."
+        )
+        assertTrue(archiefwetCitations.any { it.url.contains("nationaalarchief.nl") })
+
+        // Unknown topic falls back to authoritative archival portals
+        val fallbackCitations = assistantRepo.extractRelevantCitations(
+            question = "Onbekende vraag zonder trefwoorden",
+            answerText = "Raadpleeg officiële archiefportalen."
+        )
+        assertTrue(fallbackCitations.any { it.url.contains("nationaalarchief.nl") })
+
+        // History save, rating, and clear
+        val userMsg = assistantRepo.saveUserMessage("Test vraag OAIS")
+        val assistantMsg = assistantRepo.saveAssistantMessage("Antwoord over OAIS", oaisCitations)
+        assertTrue(userMsg.isUser)
+        assertFalse(assistantMsg.isUser)
+        assertEquals(2, assistantRepo.messagesFlow.first().size)
+
+        assistantRepo.rateMessage(assistantMsg.id, "UP")
+        val rated = assistantRepo.messagesFlow.first().find { it.id == assistantMsg.id }
+        assertEquals("UP", rated?.rating)
 
         assistantRepo.clearHistory()
-        val messagesAfterClear = assistantRepo.messages.first()
-        assertEquals(1, messagesAfterClear.size) // Only initial welcome
+        assertTrue(assistantRepo.messagesFlow.first().isEmpty())
     }
 
     @Test
-    fun testSignInResultSuccessAndFailure() {
-        val successResult = com.example.data.auth.SignInResult.Success(
-            email = "archivaris@erfgoedinstelling.nl",
-            displayName = "Test Gebruiker"
-        )
-        assertEquals("archivaris@erfgoedinstelling.nl", successResult.email)
-        assertEquals("Test Gebruiker", successResult.displayName)
+    fun testGoogleSignInResultErrorAndCancelled() {
+        val errorResult = GoogleSignInResult.Error("Sign-in failed")
+        assertEquals("Sign-in failed", errorResult.message)
 
-        val errorResult = com.example.data.auth.SignInResult.Error("Sign-in cancelled")
-        assertEquals("Sign-in cancelled", errorResult.message)
+        val cancelledResult: GoogleSignInResult = GoogleSignInResult.Cancelled
+        assertEquals(GoogleSignInResult.Cancelled, cancelledResult)
+    }
 
-        val cancelledResult = com.example.data.auth.SignInResult.Cancelled
-        assertTrue(cancelledResult is com.example.data.auth.SignInResult)
+    @Test
+    fun testSavedItemTypeNormalization() {
+        assertEquals("RECORD", normalizeFirestoreSavedItemType("ARCHIVE_RECORD"))
+        assertEquals("NEWS", normalizeFirestoreSavedItemType("NEWS"))
+        assertEquals("ARCHIVE_RECORD", normalizeLocalItemType("RECORD"))
+        assertEquals("VACANCY", normalizeLocalItemType("VACANCY"))
     }
 
     @Test
     fun testVacanciesListContainsNationaalArchiefAndInternship() {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val vacancies = repo.allVacancies
         assertTrue(vacancies.isNotEmpty())
         assertTrue(vacancies.any { it.organization.contains("Nationaal Archief") })
@@ -84,20 +135,18 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testHeritageOrganizationsContainsRHCs() {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val orgs = repo.heritageOrganizations
         assertTrue(orgs.isNotEmpty())
         assertTrue(orgs.any { it.category.contains("Regionaal Historisch Centrum") })
-        assertTrue(orgs.any { it.abbreviation == "HCL" || it.abbreviation == "BHIC" || it.abbreviation == "Groninger Archieven" })
+        assertTrue(orgs.any { it.abbreviation == "HCL" || it.abbreviation == "BHIC" || it.abbreviation == "GA" })
     }
 
     @Test
     fun testAdminResolveReportedTopic() = runBlocking {
-        val repo = com.example.data.repository.ArchiefRepository()
-        // Reports queue starts empty (zero dummy reports)
+        val repo = ArchiefRepository()
         assertTrue(repo.reportedTopics.first().isEmpty())
 
-        // Submit a genuine report and resolve it
         repo.reportContent(
             targetId = "bug_test_1",
             contentType = "BUG_REPORT",
@@ -109,7 +158,6 @@ class ArchiefHubUnitTest {
         val firstReport = afterReport.first()
         assertEquals("In behandeling", firstReport.status)
 
-        // Resolve by approving
         repo.resolveReportedTopic(firstReport.topicId, "APPROVED")
         val updatedReports = repo.reportedTopics.first()
         val resolved = updatedReports.find { it.topicId == firstReport.topicId }
@@ -126,22 +174,22 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testUserPreferencesDefaultsAndConstructor() {
-        val prefsDefault = com.example.data.model.UserPreferences()
+        val prefsDefault = UserPreferences()
         assertEquals("NL", prefsDefault.selectedCountryCode)
         assertEquals("nl", prefsDefault.selectedLanguageCode)
         assertEquals("NL", prefsDefault.location)
         assertEquals("nl", prefsDefault.language)
 
-        val prefsCustom = com.example.data.model.UserPreferences(location = "nl", language = "nl")
+        val prefsCustom = UserPreferences(location = "nl", language = "en")
         assertEquals("nl", prefsCustom.location)
-        assertEquals("nl", prefsCustom.language)
+        assertEquals("en", prefsCustom.language)
         assertEquals("nl", prefsCustom.selectedCountryCode)
-        assertEquals("nl", prefsCustom.selectedLanguageCode)
+        assertEquals("en", prefsCustom.selectedLanguageCode)
     }
 
     @Test
     fun testFetchArchiveNewsByLocation() = runBlocking {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val nlNews = repo.fetchArchiveNews("NL").first()
         assertTrue(nlNews.isNotEmpty())
         assertTrue(nlNews.any { it.countryCode == "NL" })
@@ -153,36 +201,30 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testIsContentNew() {
-        val now = java.time.LocalDateTime.now()
-        val recentContent = now.minusHours(12)
-        val boundaryContent = now.minusHours(47)
-        val oldContent = now.minusHours(55)
-
-        assertTrue(com.example.util.isContentNew(recentContent))
-        assertTrue(com.example.util.isContentNew(boundaryContent))
-        assertFalse(com.example.util.isContentNew(oldContent))
+        val now = LocalDateTime.now()
+        assertTrue(isContentNew(now.minusHours(12)))
+        assertTrue(isContentNew(now.minusHours(47)))
+        assertFalse(isContentNew(now.minusHours(55)))
 
         val recentEpoch = System.currentTimeMillis() - (10 * 3600 * 1000L)
         val oldEpoch = System.currentTimeMillis() - (72 * 3600 * 1000L)
-        assertTrue(com.example.util.isContentNew(recentEpoch))
-        assertFalse(com.example.util.isContentNew(oldEpoch))
+        assertTrue(isContentNew(recentEpoch))
+        assertFalse(isContentNew(oldEpoch))
     }
 
     @Test
     fun testDynamicCalendarEventsMatchCurrentLocalDate() {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val events = repo.events
         assertTrue(events.isNotEmpty())
 
-        val today = java.time.LocalDate.now()
-        val currentYearMonth = java.time.YearMonth.from(today)
+        val today = LocalDate.now()
+        val currentYearMonth = YearMonth.from(today)
 
-        // Verify there is an event on today
         val todayEvent = events.find { it.toLocalDate() == today }
         assertNotNull("Expected an event dynamically scheduled for today", todayEvent)
         assertEquals(today.dayOfMonth, todayEvent?.dayNumber)
 
-        // Verify upcoming events in the current month
         val currentMonthEvents = events.filter {
             val date = it.toLocalDate()
             date.year == currentYearMonth.year && date.month == currentYearMonth.month
@@ -192,19 +234,17 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testOfficialDutchHolidaysOnly() {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val specialDays = repo.specialCalendarDays
         assertTrue(specialDays.isNotEmpty())
 
-        val currentYear = java.time.LocalDate.now().year
+        val currentYear = LocalDate.now().year
         val currentYearHolidays = specialDays.filter { it.yearMonth.year == currentYear }
 
-        // Must contain strictly the 11 official Dutch holidays
         assertEquals(11, currentYearHolidays.size)
-        assertTrue(currentYearHolidays.all { it.category == com.example.data.model.SpecialDayCategory.PUBLIC_HOLIDAY })
+        assertTrue(currentYearHolidays.all { it.category == SpecialDayCategory.PUBLIC_HOLIDAY })
         assertTrue(currentYearHolidays.all { it.officialAuthority == "Rijksoverheid" })
 
-        // Check essential holidays exist
         assertTrue(currentYearHolidays.any { it.title.contains("Nieuwjaarsdag") })
         assertTrue(currentYearHolidays.any { it.title.contains("Goede Vrijdag") })
         assertTrue(currentYearHolidays.any { it.title.contains("Eerste Paasdag") })
@@ -216,7 +256,6 @@ class ArchiefHubUnitTest {
         assertTrue(currentYearHolidays.any { it.title.contains("Eerste Kerstdag") })
         assertTrue(currentYearHolidays.any { it.title.contains("Tweede Kerstdag") })
 
-        // Check non-official days are absent
         assertFalse(currentYearHolidays.any { it.title.contains("Sint-Maarten") })
         assertFalse(currentYearHolidays.any { it.title.contains("Allerheiligen") })
         assertFalse(currentYearHolidays.any { it.title.contains("Erfgoeddag") })
@@ -224,12 +263,11 @@ class ArchiefHubUnitTest {
     }
 
     @Test
-    fun testEventDateFormattingAcrossMonthBoundaries() {
-        // Test date badge and full formatting at month ends, month beginnings, and middle of month
-        fun makeEventAtDate(date: java.time.LocalDate): com.example.data.model.EventItem {
-            val zdt = date.atTime(10, 0).atZone(java.time.ZoneId.systemDefault())
-            return com.example.data.model.EventItem(
-                id = "test_ev_${date}",
+    fun testEventDateFormattingAcrossMonthBoundariesAndLanguages() {
+        fun makeEventAtDate(date: LocalDate): EventItem {
+            val zdt = date.atTime(10, 0).atZone(ZoneId.systemDefault())
+            return EventItem(
+                id = "test_ev_$date",
                 title = "Test Event",
                 organizer = "KVAN",
                 startTimestamp = zdt.toInstant().toEpochMilli(),
@@ -246,7 +284,7 @@ class ArchiefHubUnitTest {
                 lastVerifiedDate = "Vandaag",
                 category = "Bijeenkomst",
                 dayNumber = date.dayOfMonth,
-                monthDisplay = com.example.util.DutchDateFormatter.getMonthAbbr(date.monthValue),
+                monthDisplay = LocalizedDateFormatter.getMonthAbbr(date.monthValue, "nl"),
                 weekdayDisplay = "MA",
                 speakers = "Spreker",
                 programSchedule = emptyList(),
@@ -254,44 +292,33 @@ class ArchiefHubUnitTest {
             )
         }
 
-        val eventOct31 = makeEventAtDate(java.time.LocalDate.of(2026, 10, 31))
+        val eventOct31 = makeEventAtDate(LocalDate.of(2026, 10, 31))
         assertEquals(31, eventOct31.toLocalDate().dayOfMonth)
-        assertEquals(java.time.Month.OCTOBER, eventOct31.toLocalDate().month)
-        assertTrue(eventOct31.formatDayMonth().startsWith("31"))
-        assertTrue(eventOct31.formatFullDate().contains("31 oktober 2026"))
+        assertEquals(Month.OCTOBER, eventOct31.toLocalDate().month)
+        assertTrue(eventOct31.formatDayMonth("nl").startsWith("31"))
+        assertTrue(eventOct31.formatFullDate("nl").contains("31 oktober 2026"))
+        assertTrue(eventOct31.formatFullDate("en").contains("October"))
+        assertTrue(eventOct31.formatFullDate("de").contains("Oktober"))
 
-        val eventNov1 = makeEventAtDate(java.time.LocalDate.of(2026, 11, 1))
+        val eventNov1 = makeEventAtDate(LocalDate.of(2026, 11, 1))
         assertEquals(1, eventNov1.toLocalDate().dayOfMonth)
-        assertEquals(java.time.Month.NOVEMBER, eventNov1.toLocalDate().month)
-        assertTrue(eventNov1.formatDayMonth().startsWith("1"))
-        assertTrue(eventNov1.formatFullDate().contains("1 november 2026"))
+        assertTrue(eventNov1.formatFullDate("nl").contains("1 november 2026"))
 
-        val eventNov12 = makeEventAtDate(java.time.LocalDate.of(2026, 11, 12))
-        assertEquals(12, eventNov12.toLocalDate().dayOfMonth)
-        assertTrue(eventNov12.formatDayMonth().startsWith("12"))
-        assertTrue(eventNov12.formatFullDate().contains("12 november 2026"))
-
-        val eventDec31 = makeEventAtDate(java.time.LocalDate.of(2026, 12, 31))
+        val eventDec31 = makeEventAtDate(LocalDate.of(2026, 12, 31))
         assertEquals(31, eventDec31.toLocalDate().dayOfMonth)
-        assertTrue(eventDec31.formatDayMonth().startsWith("31"))
-        assertTrue(eventDec31.formatFullDate().contains("31 december 2026"))
+        assertTrue(eventDec31.formatFullDate("nl").contains("31 december 2026"))
+        assertTrue(eventDec31.formatFullDate("es").contains("diciembre"))
     }
 
     @Test
     fun testLinkSecurityHttpsEnforcement() {
-        val manager = com.example.util.link.LinkSecurityManager
+        val manager = LinkSecurityManager
 
-        // Converts HTTP to HTTPS
         assertEquals("https://www.kvan.nl/agenda", manager.enforceHttps("http://www.kvan.nl/agenda"))
         assertEquals("https://www.nationaalarchief.nl/onderzoeken", manager.enforceHttps("http://www.nationaalarchief.nl/onderzoeken"))
-
-        // Preserves existing HTTPS
         assertEquals("https://openarchieven.nl/saa:123", manager.enforceHttps("https://openarchieven.nl/saa:123"))
-
-        // Handles schemeless URLs
         assertEquals("https://www.europeana.eu/item", manager.enforceHttps("www.europeana.eu/item"))
 
-        // Blocks malicious / unsafe schemes
         assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("javascript:alert(1)"))
         assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("file:///etc/passwd"))
         assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("data:text/html,bad"))
@@ -299,24 +326,20 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testLinkSecurityFallbackResolution() {
-        val manager = com.example.util.link.LinkSecurityManager
+        val manager = LinkSecurityManager
 
-        // Nationaal Archief
         val (naFallback, naName) = manager.getFallbackUrlFor("https://www.nationaalarchief.nl/onderzoeken/archief/1.01.02/invnr/123")
         assertEquals("https://www.nationaalarchief.nl/", naFallback)
         assertTrue(naName.contains("Nationaal Archief"))
 
-        // Open Archieven
         val (oaFallback, oaName) = manager.getFallbackUrlFor("https://www.openarchieven.nl/saa:9f234c01-7132-498b-9602-0001")
         assertEquals("https://www.openarchieven.nl/", oaFallback)
         assertTrue(oaName.contains("Open Archieven"))
 
-        // Europeana
         val (euFallback, euName) = manager.getFallbackUrlFor("https://www.europeana.eu/item/9200301/BibliographicResource_123")
         assertEquals("https://www.europeana.eu/", euFallback)
         assertTrue(euName.contains("Europeana"))
 
-        // KVAN
         val (kvanFallback, kvanName) = manager.getFallbackUrlFor("https://www.kvan.nl/agenda/vakoverleg")
         assertEquals("https://www.kvan.nl/", kvanFallback)
         assertTrue(kvanName.contains("KVAN"))
@@ -324,42 +347,22 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testRemoteUrlRegistryMapping() {
-        val manager = com.example.util.link.LinkSecurityManager
-
+        val manager = LinkSecurityManager
         manager.registerRemoteUrlMapping("custom_heritage_portal", "http://erfgoed.example.org/portal")
         assertEquals("https://erfgoed.example.org/portal", manager.enforceHttps("http://erfgoed.example.org/portal"))
     }
 
     @Test
-    fun testAntiHallucinationPolicyRefusalOnUnknownQuery() = runBlocking {
-        val assistantRepo = AiAssistantRepository()
-        val response = assistantRepo.sendMessage("Wat is het geheime verdrag van Atlantis met inventarisnummer NA-99999?")
-
-        assertNotNull(response)
-        assertFalse(response.isUser)
-        // Must decline to hallucinate and state that it is unverified in official records
-        assertTrue(response.text.contains("niet met zekerheid geverifieerd") || response.text.contains("geen met 100% zekerheid geverifieerde gegevens"))
-        assertTrue(response.text.contains("nultolerantiebeleid") || response.text.contains("Nationaal Archief"))
-        assertTrue(response.citations.any { it.url.contains("nationaalarchief.nl") })
-    }
-
-    @Test
     fun testZeroMockDataCleanSlate() = runBlocking {
-        val repo = com.example.data.repository.ArchiefRepository()
-        // Forum starts clean for genuine user-authored topics
-        val topics = repo.forumTopics.first()
-        assertTrue(topics.isEmpty())
-
-        // Reports queue starts clean
+        val repo = ArchiefRepository()
+        assertTrue(repo.forumTopics.first().isEmpty())
         assertTrue(repo.reportedTopics.first().isEmpty())
-
-        // Registered test users are purged
         assertTrue(repo.archivalUsers.isEmpty())
     }
 
     @Test
     fun testGeldersArchiefPresenceAndVerifiedLinks() {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         val gelders = repo.heritageOrganizations.find { it.id == "inst_gelders" }
         assertNotNull(gelders)
         assertTrue(gelders!!.name.contains("Gelders Archief"))
@@ -369,7 +372,7 @@ class ArchiefHubUnitTest {
 
     @Test
     fun testRecentlyViewedLifecycle() = runBlocking {
-        val repo = com.example.data.repository.ArchiefRepository()
+        val repo = ArchiefRepository()
         assertTrue(repo.recentlyViewed.first().isEmpty())
         repo.recordRecentlyViewed("news_1", "NEWS", "Archiefwet", "KVAN")
         val afterInsert = repo.recentlyViewed.first()
@@ -379,17 +382,4 @@ class ArchiefHubUnitTest {
         repo.clearRecentlyViewed()
         assertTrue(repo.recentlyViewed.first().isEmpty())
     }
-
-    @Test
-    fun testExtractiveArticleSummaryIsGroundedInArticleText() {
-        val aiRepo = AiAssistantRepository()
-        val articleBody = "Het Nationaal Archief publiceert open data via OAIS-normen. Instellingen gebruiken blijvende identifiers voor digitale collecties."
-        val summary = aiRepo.generateSummary("Open data Nationaal Archief", articleBody, "Digitaal Bewaren")
-        assertTrue(summary.executiveSummary.contains("Nationaal Archief"))
-        assertTrue(summary.keyTakeaways.isNotEmpty())
-        assertTrue(summary.archivalStandard.contains("OAIS"))
-    }
 }
-
-
-

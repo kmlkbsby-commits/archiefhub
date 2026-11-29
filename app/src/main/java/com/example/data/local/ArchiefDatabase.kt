@@ -28,6 +28,24 @@ data class SavedItemEntity(
     val savedTimestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "cached_news")
+data class NewsItemEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val summary: String,
+    val fullSummary: String,
+    val sourceName: String,
+    val sourceUrl: String,
+    val publishedDate: String,
+    val countryCode: String,
+    val languageCode: String,
+    val category: String,
+    val rights: String,
+    val verificationDate: String,
+    val readTimeMinutes: Int = 3,
+    val publishedEpochMillis: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "blocked_users")
 data class BlockedUserEntity(
     @PrimaryKey val userId: String,
@@ -49,7 +67,7 @@ data class ContentReportEntity(
 @Entity(tableName = "forum_topics")
 data class ForumTopicEntity(
     @PrimaryKey val id: String,
-    val channelId: String, // nl, int, tech, fr, es, de, uk
+    val channelId: String,
     val title: String,
     val content: String,
     val authorName: String,
@@ -80,15 +98,15 @@ data class AssistantMessageEntity(
     @PrimaryKey val id: String,
     val isUser: Boolean,
     val text: String,
-    val citationsRaw: String = "", // serialized format "title|institution|date|url;;;"
-    val rating: String = "NONE", // NONE, POSITIVE, NEGATIVE
+    val citationsRaw: String = "",
+    val rating: String = "NONE",
     val timestamp: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "recently_viewed")
 data class RecentlyViewedEntity(
     @PrimaryKey val id: String,
-    val itemType: String, // NEWS, DOSSIER, RECORD, VACANCY, EVENT
+    val itemType: String,
     val title: String,
     val sourceName: String,
     val viewedTimestamp: Long = System.currentTimeMillis()
@@ -105,10 +123,25 @@ interface SavedItemDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveItem(item: SavedItemEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveAll(items: List<SavedItemEntity>)
+
     @Query("DELETE FROM saved_items WHERE id = :id")
     suspend fun deleteItemById(id: String)
 
     @Query("DELETE FROM saved_items")
+    suspend fun clearAll()
+}
+
+@Dao
+interface NewsDao {
+    @Query("SELECT * FROM cached_news ORDER BY publishedEpochMillis DESC")
+    fun getAllCachedNews(): Flow<List<NewsItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<NewsItemEntity>)
+
+    @Query("DELETE FROM cached_news")
     suspend fun clearAll()
 }
 
@@ -196,6 +229,7 @@ interface RecentlyViewedDao {
 @Database(
     entities = [
         SavedItemEntity::class,
+        NewsItemEntity::class,
         BlockedUserEntity::class,
         ContentReportEntity::class,
         ForumTopicEntity::class,
@@ -203,11 +237,12 @@ interface RecentlyViewedDao {
         AssistantMessageEntity::class,
         RecentlyViewedEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class ArchiefDatabase : RoomDatabase() {
     abstract fun savedItemDao(): SavedItemDao
+    abstract fun newsDao(): NewsDao
     abstract fun moderationDao(): ModerationDao
     abstract fun forumDao(): ForumDao
     abstract fun assistantDao(): AssistantDao

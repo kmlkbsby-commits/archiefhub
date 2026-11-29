@@ -17,17 +17,16 @@ class NewsSyncWorker(appContext: Context, workerParams: WorkerParameters) : Work
         return try {
             val database = ArchiefDatabase.getDatabase(applicationContext)
             val repository = ArchiefRepository(database)
-            val synced = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.runBlocking {
                 repository.syncLatestArchiveData()
             }
-            if (synced) Result.success() else Result.retry()
-        } catch (e: Exception) {
+            Result.success()
+        } catch (_: Exception) {
             Result.retry()
         }
     }
 }
 
-// Periyodik görevi tetikleme (Her 6 saatte bir)
 fun scheduleNewsSync(context: Context) {
     val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)

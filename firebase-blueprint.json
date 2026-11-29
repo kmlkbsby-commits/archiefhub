@@ -1,0 +1,134 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Allowlisted platform administrator profile verified by Firestore rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored privately per UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "institution": { "type": "string" },
+        "role": { "type": "string", "enum": ["MEMBER"] },
+        "photoUrl": { "type": "string" },
+        "rulesAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "institution", "role", "rulesAccepted", "createdAt", "updatedAt"]
+    },
+    "SavedArchiveItem": {
+      "title": "SavedArchiveItem",
+      "description": "User-saved reading list bookmark synced to Firestore and mirrored in Room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemType": { "type": "string", "enum": ["NEWS", "DOSSIER", "EVENT", "RECORD", "VACANCY"] },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "content": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "sourceUrl": { "type": "string" },
+        "dateDisplay": { "type": "string" },
+        "category": { "type": "string" },
+        "country": { "type": "string" },
+        "rights": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemType", "title", "summary", "content", "sourceName", "sourceUrl", "dateDisplay", "category", "country", "rights", "createdAt", "updatedAt"]
+    },
+    "ForumTopic": {
+      "title": "ForumTopic",
+      "description": "Archival community forum discussion topic.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["nl", "int", "tech", "fr", "es", "de", "uk"] },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorInstitution": { "type": "string" },
+        "authorId": { "type": "string" },
+        "repliesCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "HIDDEN", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "title", "content", "authorName", "authorInstitution", "authorId", "repliesCount", "likesCount", "pinned", "status", "createdAt", "updatedAt"]
+    },
+    "ForumReply": {
+      "title": "ForumReply",
+      "description": "Reply to a community forum discussion topic.",
+      "type": "object",
+      "properties": {
+        "topicId": { "type": "string" },
+        "content": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorInstitution": { "type": "string" },
+        "authorId": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["topicId", "content", "authorName", "authorInstitution", "authorId", "status", "createdAt", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User-submitted moderation, broken-link, or bug report.",
+      "type": "object",
+      "properties": {
+        "targetId": { "type": "string" },
+        "contentType": { "type": "string", "enum": ["FORUM_TOPIC", "FORUM_REPLY", "BUG_REPORT", "BROKEN_LINK"] },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "topicTitle": { "type": "string" },
+        "authorName": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetId", "contentType", "reason", "details", "topicTitle", "authorName", "reporterId", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin allowlist checked by Firestore security rules."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated by UID."
+    },
+    "/users/{userId}/saved_items/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedArchiveItem" },
+      "description": "Saved bookmarks for each authenticated user."
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/ForumTopic" },
+      "description": "Community forum topics readable by signed-in users when ACTIVE."
+    },
+    "/topics/{topicId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/ForumReply" },
+      "description": "Replies under a community forum topic."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Content and bug reports reviewed by verified admins."
+    }
+  }
+}

@@ -7,14 +7,13 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.util.AppStrings
 
 enum class NavDestination(
     val route: String,
@@ -71,5 +70,17 @@ enum class NavDestination(
         selectedIcon = Icons.Filled.AutoAwesome,
         unselectedIcon = Icons.Filled.AutoAwesome,
         testTag = "tab_assistant"
-    )
+    );
+
+    fun localizedLabel(languageCode: String): String {
+        val strings = AppStrings.get(languageCode)
+        return when (this) {
+            HOME -> strings.navHome
+            DISCOVER -> strings.navDiscover
+            AGENDA -> strings.navAgenda
+            COMMUNITY -> strings.navCommunity
+            PROFILE -> strings.navProfile
+            ASSISTANT -> strings.navAssistant
+        }
+    }
 }

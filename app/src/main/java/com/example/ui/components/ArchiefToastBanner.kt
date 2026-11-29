@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdded
@@ -42,11 +43,18 @@ fun ArchiefToastBanner(
         modifier = modifier.zIndex(9999f)
     ) {
         if (!message.isNullOrBlank()) {
-            val isRemoved = message.contains("verwijderd", ignoreCase = true)
-            val isBookmark = message.contains("leeslijst", ignoreCase = true) ||
-                    message.contains("opgeslagen", ignoreCase = true) ||
-                    message.contains("bewaard", ignoreCase = true) ||
-                    message.contains("favoriet", ignoreCase = true)
+            val lower = message.lowercase()
+            val isRemovedOrError = listOf(
+                "verwijderd", "removed", "entfernt", "supprimé", "retiré", "eliminado",
+                "mislukt", "failed", "fehlgeschlagen", "échec", "error", "geannuleerd",
+                "cancelled", "abgebrochen", "annulé", "cancelado"
+            ).any { lower.contains(it) }
+
+            val isBookmark = listOf(
+                "leeslijst", "opgeslagen", "bewaard", "favoriet",
+                "reading list", "saved", "merkliste", "gespeichert",
+                "liste de lecture", "enregistré", "lista de lectura", "guardado"
+            ).any { lower.contains(it) }
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -55,10 +63,11 @@ fun ArchiefToastBanner(
                 shadowElevation = 10.dp,
                 border = BorderStroke(
                     1.dp,
-                    if (isRemoved) MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                    if (isRemovedOrError) MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
                     else Color(0xFF10B981).copy(alpha = 0.7f)
                 ),
                 modifier = Modifier
+                    .widthIn(max = 560.dp)
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .testTag("archief_toast_banner")
             ) {
@@ -67,13 +76,13 @@ fun ArchiefToastBanner(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val icon = when {
-                        isRemoved -> Icons.Default.BookmarkRemove
+                        isRemovedOrError -> Icons.Default.BookmarkRemove
                         isBookmark -> Icons.Default.BookmarkAdded
                         else -> Icons.Default.CheckCircle
                     }
                     val iconTint = when {
-                        isRemoved -> MaterialTheme.colorScheme.error
-                        else -> Color(0xFF10B981) // Emerald green
+                        isRemovedOrError -> MaterialTheme.colorScheme.error
+                        else -> Color(0xFF10B981)
                     }
 
                     Icon(
@@ -90,7 +99,8 @@ fun ArchiefToastBanner(
                             fontSize = 13.sp,
                             lineHeight = 18.sp
                         ),
-                        color = MaterialTheme.colorScheme.inverseOnSurface
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }

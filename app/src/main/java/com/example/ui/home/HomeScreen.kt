@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,12 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -60,7 +61,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.model.Country
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
 import com.example.ui.components.OfflineNoticeBanner
@@ -73,7 +76,7 @@ import com.example.ui.viewmodel.ArchiefViewModel
 import com.example.util.AppStrings
 import com.example.util.isContentNew
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: ArchiefViewModel,
@@ -84,26 +87,34 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val newsList by viewModel.newsItems.collectAsState()
-    val savedItems by viewModel.savedItems.collectAsState()
-    val userPrefs by viewModel.userPreferences.collectAsState()
-    val isOnline by viewModel.isOnline.collectAsState()
-    val lastUpdatedText by viewModel.lastUpdatedText.collectAsState()
-    val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val recentlyViewed by viewModel.recentlyViewed.collectAsState()
-    val showHomePartnerBanner by viewModel.showHomePartnerBanner.collectAsState()
-    val strings = AppStrings.get(userPrefs.selectedLanguageCode)
+    val newsList by viewModel.newsItems.collectAsStateWithLifecycle()
+    val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
+    val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val lastUpdatedText by viewModel.lastUpdatedText.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val recentlyViewed by viewModel.recentlyViewed.collectAsStateWithLifecycle()
+    val showHomePartnerBanner by viewModel.showHomePartnerBanner.collectAsStateWithLifecycle()
+
+    val lang = userPrefs.selectedLanguageCode
+    val strings = AppStrings.get(lang)
     val savedIds = savedItems.map { it.id }.toSet()
 
     val currentCountry = userPrefs.selectedCountryCode.uppercase()
-    val (regionalTitle, regionalFlag, regionalFilterList) = when (currentCountry) {
-        "FR" -> Triple("Vaknieuws Frankrijk", "🇫🇷 FR", newsList.filter { it.countryCode == "FR" })
-        "ES" -> Triple("Vaknieuws Spanje", "🇪🇸 ES", newsList.filter { it.countryCode == "ES" })
-        "DE" -> Triple("Vaknieuws Duitsland", "🇩🇪 DE", newsList.filter { it.countryCode == "DE" })
-        "UK" -> Triple("Vaknieuws Verenigd Koninkrijk", "🇬🇧 UK", newsList.filter { it.countryCode == "UK" })
-        else -> Triple("Vaknieuws Nederland", "🇳🇱 NL", newsList.filter { it.countryCode == "NL" })
+    val regionalCountryObj = Country.ALL.find { it.code == currentCountry }
+        ?: Country.ALL.first()
+    val regionalTitle = "${strings.regionalNewsPrefix} ${Country.localizedName(regionalCountryObj.code, lang)}"
+    val regionalFlag = "${regionalCountryObj.flag} ${regionalCountryObj.code}"
+    val regionalFilterList = if (currentCountry == "INT") {
+        newsList.filter { it.countryCode == "NL" }
+    } else {
+        newsList.filter { it.countryCode == currentCountry }
     }
-    val primaryNews = if (regionalFilterList.isNotEmpty()) regionalFilterList.take(3) else newsList.filter { it.countryCode == "NL" }.take(3)
+    val primaryNews = if (regionalFilterList.isNotEmpty()) {
+        regionalFilterList.take(3)
+    } else {
+        newsList.filter { it.countryCode == "NL" }.take(3)
+    }
     val intlNews = newsList.filter { it.countryCode == "INT" }.take(3)
     val topicOfTheDay = viewModel.repository.topicOfTheDay
 
@@ -119,7 +130,8 @@ fun HomeScreen(
             if (!isOnline) {
                 OfflineNoticeBanner(
                     isOffline = true,
-                    lastUpdatedText = lastUpdatedText
+                    lastUpdatedText = lastUpdatedText,
+                    languageCode = lang
                 )
             }
 
@@ -136,7 +148,7 @@ fun HomeScreen(
                         .fillMaxSize()
                         .adaptiveScroll(listState, coroutineScope)
                         .testTag("home_screen_lazy_column"),
-                    contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     // Live Feed Sync Status Bar
@@ -148,14 +160,14 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = if (isOnline) {
-                                    "${strings.onlineNoticePrefix} $lastUpdatedText"
+                                    "${strings.onlineNoticePrefix} ${strings.todayLabel} $lastUpdatedText"
                                 } else {
                                     strings.offlineNotice
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             IconButton(
@@ -166,7 +178,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Vernieuwen",
+                                    contentDescription = strings.retry,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -194,7 +206,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Search,
-                                    contentDescription = "Zoeken",
+                                    contentDescription = strings.discoverTitle,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -253,20 +265,27 @@ fun HomeScreen(
                                             border = CardDefaults.outlinedCardBorder(),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
-                                                .width(210.dp)
+                                                .widthIn(min = 200.dp, max = 250.dp)
                                                 .clickable {
                                                     when (recent.itemType) {
                                                         "NEWS" -> newsList.find { it.id == recent.id }?.let(onOpenNewsDetail)
                                                         "DOSSIER" -> viewModel.repository.allDossiers.find { it.id == recent.id }?.let(onOpenDossierDetail)
-                                                        "RECORD" -> viewModel.repository.archiveRecords.find { it.id == recent.id }?.let { viewModel.selectArchiveRecord(it) }
+                                                        "RECORD", "ARCHIVE_RECORD" -> viewModel.repository.archiveRecords.find { it.id == recent.id }?.let { viewModel.selectArchiveRecord(it) }
                                                         "VACANCY" -> viewModel.vacancies.value.find { it.id == recent.id }?.let { viewModel.selectVacancyItem(it) }
                                                     }
                                                 }
                                                 .testTag("recent_item_${recent.id}")
                                         ) {
                                             Column(modifier = Modifier.padding(12.dp)) {
+                                                val typeBadge = when (recent.itemType) {
+                                                    "DOSSIER" -> strings.tabDossiers
+                                                    "EVENT" -> strings.navAgenda
+                                                    "RECORD", "ARCHIVE_RECORD" -> strings.tabCatalogs
+                                                    "VACANCY" -> strings.tabVacancies
+                                                    else -> strings.tabNews
+                                                }
                                                 Text(
-                                                    text = recent.itemType,
+                                                    text = typeBadge.uppercase(),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = HeritageGoldDark
                                                 )
@@ -282,7 +301,7 @@ fun HomeScreen(
                                                     text = recent.sourceName,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
@@ -309,7 +328,7 @@ fun HomeScreen(
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         Image(
                                             painter = painterResource(id = R.drawable.img_gelders_archief_banner),
-                                            contentDescription = "Gelders Archief Partnerbeeld",
+                                            contentDescription = strings.partnerSpotlightTitle,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -332,7 +351,7 @@ fun HomeScreen(
                                     }
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
-                                            text = "Gelders Archief • Arnhem",
+                                            text = strings.partnerSpotlightTitle,
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontFamily = FontFamily.Serif,
                                                 fontWeight = FontWeight.Bold
@@ -341,25 +360,24 @@ fun HomeScreen(
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
-                                            text = "Ontdek 38 km aan Gelderse archieven (Westervoortsedijk 67-D, Arnhem). Openbare aktes, kaarten en onderzoeksportaal.",
+                                            text = strings.partnerSpotlightSubtitle,
                                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Button(
                                                 onClick = { viewModel.openSecureLink(context, "https://www.geldersarchief.nl/") },
                                                 shape = RoundedCornerShape(8.dp),
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .defaultMinSize(minHeight = 48.dp)
                                                     .testTag("btn_visit_gelders_archief_home")
                                             ) {
-                                                Text(strings.visitPartner, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(strings.visitPartner)
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                             }
@@ -381,7 +399,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Topic of the Day (Clean, high-typography editorial card)
+                    // Topic of the Day
                     item {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -405,170 +423,165 @@ fun HomeScreen(
                                 }
                             }
 
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        border = CardDefaults.outlinedCardBorder(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenDossierDetail(topicOfTheDay) }
-                            .testTag("topic_of_the_day_card")
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            // Article Title in 22sp Serif Bold
-                            Text(
-                                text = topicOfTheDay.title,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 22.sp,
-                                    lineHeight = 28.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Summary in 16sp Sans-Serif with generous line height
-                            Text(
-                                text = topicOfTheDay.subtitle,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = 16.sp,
-                                    lineHeight = 25.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                border = CardDefaults.outlinedCardBorder(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenDossierDetail(topicOfTheDay) }
+                                    .testTag("topic_of_the_day_card")
                             ) {
-                                Text(
-                                    text = "Controle: ${topicOfTheDay.expertReviewer}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = HeritageGoldDark,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.padding(18.dp)) {
                                     Text(
-                                        text = strings.readDossier,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp
+                                        text = topicOfTheDay.title,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontFamily = FontFamily.Serif,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 22.sp,
+                                            lineHeight = 28.sp
                                         ),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        softWrap = false
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Icon(
-                                        imageVector = Icons.Default.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Text(
+                                        text = topicOfTheDay.subtitle,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = 16.sp,
+                                            lineHeight = 25.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${strings.verifiedCheckPrefix} ${topicOfTheDay.expertReviewer}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = HeritageGoldDark,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(end = 8.dp)
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = strings.readDossier,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 15.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+
+                    // Section: Regional News
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = regionalTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = regionalFlag,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    items(primaryNews, key = { it.id }) { newsItem ->
+                        CleanNewsCard(
+                            newsItem = newsItem,
+                            isSaved = savedIds.contains(newsItem.id),
+                            languageCode = lang,
+                            onToggleSave = { viewModel.toggleSaveNews(newsItem, savedIds.contains(newsItem.id)) },
+                            onClick = { onOpenNewsDetail(newsItem) }
+                        )
+                    }
+
+                    // Section: International
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = strings.internationalNewsHeader,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 20.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "🌍 INT",
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    items(intlNews, key = { it.id }) { newsItem ->
+                        CleanNewsCard(
+                            newsItem = newsItem,
+                            isSaved = savedIds.contains(newsItem.id),
+                            languageCode = lang,
+                            onToggleSave = { viewModel.toggleSaveNews(newsItem, savedIds.contains(newsItem.id)) },
+                            onClick = { onOpenNewsDetail(newsItem) }
+                        )
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
                 }
-            }
-
-            // Section: Regional News (Adapts dynamically to chosen country)
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = regionalTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = regionalFlag,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            items(primaryNews, key = { it.id }) { newsItem ->
-                CleanNewsCard(
-                    newsItem = newsItem,
-                    isSaved = savedIds.contains(newsItem.id),
-                    onToggleSave = { viewModel.toggleSaveNews(newsItem, savedIds.contains(newsItem.id)) },
-                    onClick = { onOpenNewsDetail(newsItem) }
-                )
-            }
-
-            // Section: Internationaal
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = strings.internationalNewsHeader,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "🌍 INT",
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            items(intlNews, key = { it.id }) { newsItem ->
-                CleanNewsCard(
-                    newsItem = newsItem,
-                    isSaved = savedIds.contains(newsItem.id),
-                    onToggleSave = { viewModel.toggleSaveNews(newsItem, savedIds.contains(newsItem.id)) },
-                    onClick = { onOpenNewsDetail(newsItem) }
-                )
-            }
-
-                // Bottom breathing space for FAB
-                item {
-                    Spacer(modifier = Modifier.height(20.dp))
-                }
-            }
             }
         }
 
-        // Floating Action Button: "Stel een vakvraag"
         ExtendedFloatingActionButton(
             onClick = onOpenAssistant,
             icon = {
@@ -597,18 +610,18 @@ fun HomeScreen(
     }
 }
 
-/**
- * Editorial News Card with simplified whitespace, 22sp serif headline,
- * 16sp body text with 1.5em line-height, and subtle 1dp border.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CleanNewsCard(
     newsItem: NewsItem,
     isSaved: Boolean,
+    languageCode: String = "nl",
     onToggleSave: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = AppStrings.get(languageCode)
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -620,17 +633,16 @@ fun CleanNewsCard(
             .testTag("news_card_${newsItem.id}")
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            // Source & Verification Badge with isNew check
             SourceRightsBadge(
                 sourceName = newsItem.sourceName,
                 dateDisplay = newsItem.publishedDate,
                 category = newsItem.category,
-                isNew = isContentNew(newsItem.publishedEpochMillis)
+                isNew = isContentNew(newsItem.publishedEpochMillis),
+                languageCode = languageCode
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Article Title in 22sp Serif Bold
             Text(
                 text = newsItem.title,
                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -644,7 +656,6 @@ fun CleanNewsCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Summary text in 16sp Sans-Serif with 1.5em line height
             Text(
                 text = newsItem.summary,
                 style = MaterialTheme.typography.bodyLarge.copy(
@@ -659,32 +670,34 @@ fun CleanNewsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Actions: Bookmark Save and "Lees meer"
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "${newsItem.readTimeMinutes} min leestijd",
+                    text = "${newsItem.readTimeMinutes} ${strings.minReadSuffix}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 14.dp)
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onToggleSave,
-                        modifier = Modifier.testTag("btn_save_news_${newsItem.id}")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("btn_save_news_${newsItem.id}")
                     ) {
                         Icon(
                             imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = if (isSaved) "Opgeslagen" else "Bewaren",
+                            contentDescription = if (isSaved) strings.saved else strings.save,
                             tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     Text(
-                        text = "Lees meer",
+                        text = strings.readMore,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
@@ -704,13 +717,11 @@ fun CleanNewsCard(
     }
 }
 
-/**
- * Editorial NewsCard delegate for screens referencing NewsCard
- */
 @Composable
 fun NewsCard(
     newsItem: NewsItem,
     isSaved: Boolean,
+    languageCode: String = "nl",
     onToggleSave: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -718,9 +729,9 @@ fun NewsCard(
     CleanNewsCard(
         newsItem = newsItem,
         isSaved = isSaved,
+        languageCode = languageCode,
         onToggleSave = onToggleSave,
         onClick = onClick,
         modifier = modifier
     )
 }
-

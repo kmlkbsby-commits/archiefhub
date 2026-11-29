@@ -1,392 +1,371 @@
 package com.example.data.repository
 
-import com.example.BuildConfig
+import android.util.Log
 import com.example.data.local.ArchiefDatabase
 import com.example.data.local.AssistantMessageEntity
 import com.example.data.model.AssistantMessage
 import com.example.data.model.Citation
-import kotlinx.coroutines.Dispatchers
+import com.example.data.model.NewsItem
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.util.UUID
-import java.util.concurrent.TimeUnit
-
-class AiAssistantRepository(private val database: ArchiefDatabase? = null) {
-
-    private val assistantDao = database?.assistantDao()
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
-
-    private val initialWelcome = AssistantMessage(
-        id = "welcome_msg",
-        isUser = false,
-        text = "Welkom bij de Archief-Assistent. Ik ondersteun u bij vakinhoudelijke vragen over archiefwetenschap, digitaal bewaren (OAIS), metadata-standaarden (ISAD(G), RiC), HTR en wetgeving zoals de Archiefwet en Woo.\n\nLet op: Ik ben een AI-assistent en vervang geen officiële archiefcatalogus of juridisch expert. Bij al mijn antwoorden vermeld ik de geraadpleegde vakbronnen.",
-        citations = listOf(
-            Citation(
-                title = "ISO 14721:2012 Reference Model for an Open Archival Information System (OAIS)",
-                institution = "International Organization for Standardization (ISO)",
-                date = "2012",
-                url = "https://www.iso.org/standard/57284.html"
-            ),
-            Citation(
-                title = "Archiefwet 1995 en Memorie van Toelichting Modernisering",
-                institution = "Overheid.nl / Ministerie van OCW",
-                date = "Geraadpleegd 2026",
-                url = "https://wetten.overheid.nl/BWBR0007376/"
-            )
-        )
-    )
-
-    // Fallback in-memory state for testing without database
-    private val _inMemoryMessages = MutableStateFlow(listOf(initialWelcome))
-
-    val messages: Flow<List<AssistantMessage>> = assistantDao?.getAllMessages()?.map { entities ->
-        if (entities.isEmpty()) {
-            listOf(initialWelcome)
-        } else {
-            entities.map { it.toModel() }
-        }
-    } ?: _inMemoryMessages
-
-    suspend fun sendMessage(query: String): AssistantMessage = withContext(Dispatchers.IO) {
-        val userMsgId = "user_${UUID.randomUUID()}"
-        val userMsg = AssistantMessage(
-            id = userMsgId,
-            isUser = true,
-            text = query
-        )
-
-        // Save user message to Room
-        assistantDao?.insertMessage(userMsg.toEntity())
-        _inMemoryMessages.value = _inMemoryMessages.value + userMsg
-
-        // Try Live Gemini AI if API Key is configured
-        val apiKey = try {
-            val keyField = BuildConfig::class.java.getField("GEMINI_API_KEY")
-            keyField.get(null) as? String ?: ""
-        } catch (_: Throwable) {
-            System.getenv("GEMINI_API_KEY") ?: ""
-        }
-
-        val botResponse = if (apiKey.isNotBlank() && apiKey != "MY_GEMINI_API_KEY" && apiKey != "YOUR_GEMINI_API_KEY") {
-            tryLiveGeminiQuery(query, apiKey) ?: generateCuratedAnswer(query)
-        } else {
-            generateCuratedAnswer(query)
-        }
-
-        // Save bot response to Room
-        assistantDao?.insertMessage(botResponse.toEntity())
-        _inMemoryMessages.value = _inMemoryMessages.value + botResponse
-
-        botResponse
-    }
-
-    private fun tryLiveGeminiQuery(query: String, apiKey: String): AssistantMessage? {
-        return try {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-            val systemInstruction = """
-                You are 'Archief-Assistent', an authoritative, highly accurate archival science expert and historical records advisor for ArchiefHub.
-
-                STRICT ZERO-TOLERANCE ANTI-HALLUCINATION & GROUNDING POLICY:
-                1. NEVER invent, fabricate, speculate, or imagine archival records, inventarisnummers, treaty signatories, collection codes, dates, or historical facts that do not exist in reality.
-                2. STRICT OFFICIAL GROUNDING: Base every response exclusively on verified, established archival science principles, recognized legislation (Archiefwet 1995 & modernisering naar 10 jaar, Wet open overheid/Woo, art. 89 AVG), and international standards (ISO 14721 OAIS, ISAD(G), ISAAR(CPF), Records in Contexts/RiC-O, MDTO, PREMIS).
-                3. MANDATORY REFUSAL OF UNVERIFIED CLAIMS: If a user asks about a non-existent archive inventarisnummer, fictional document, unverified rumor, or unsupported historical assertion, you MUST explicitly state in Dutch:
-                   'Deze informatie of dit specifieke inventarisnummer is niet met zekerheid geverifieerd in de officiële archiefbronnen. Raadpleeg de officiële catalogus van de betreffende archiefinstelling (zoals nationaalarchief.nl of openarchieven.nl).'
-                   Do not attempt to guess or synthesize an answer.
-                4. CITE OFFICIAL AUTHORITIES: Always cite recognized authorities such as Nationaal Archief, Rijksoverheid, KVAN, KIA, Netwerk Digitaal Erfgoed (NDE), International Council on Archives (ICA), or ISO. All cited URLs must be real HTTPS domains of recognized archival institutions.
-                5. Always respond in professional, grammatically impeccable Dutch (or user's selected language), maintaining an authoritative yet helpful tone.
-            """.trimIndent()
-
-            val requestJson = JSONObject().apply {
-                put("contents", JSONArray().apply {
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().put("text", query))
-                        })
-                    })
-                })
-                put("systemInstruction", JSONObject().apply {
-                    put("parts", JSONArray().apply {
-                        put(JSONObject().put("text", systemInstruction))
-                    })
-                })
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("topP", 0.8)
-                    put("maxOutputTokens", 1200)
-                })
-            }
-
-            val body = requestJson.toString().toRequestBody("application/json".toMediaType())
-            val request = Request.Builder()
-                .url(endpoint)
-                .post(body)
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            if (response.isSuccessful) {
-                val respBody = response.body?.string() ?: return null
-                val root = JSONObject(respBody)
-                val candidates = root.optJSONArray("candidates") ?: return null
-                if (candidates.length() > 0) {
-                    val candidate = candidates.getJSONObject(0)
-                    val content = candidate.optJSONObject("content")
-                    val parts = content?.optJSONArray("parts")
-                    val text = parts?.optJSONObject(0)?.optString("text")
-                    if (!text.isNullOrBlank()) {
-                        return AssistantMessage(
-                            id = "bot_${UUID.randomUUID()}",
-                            isUser = false,
-                            text = text.trim(),
-                            citations = listOf(
-                                Citation(
-                                    title = "Gemini Live Archief AI & Vakbronnen",
-                                    institution = "Nationaal Archief / ICA / ISO",
-                                    date = "2026",
-                                    url = "https://www.nationaalarchief.nl/archiveren/kennisbank"
-                                )
-                            )
-                        )
-                    }
-                }
-            }
-            null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun generateCuratedAnswer(query: String): AssistantMessage {
-        val normalized = query.lowercase()
-        return when {
-            normalized.contains("oais") || normalized.contains("e-depot") || normalized.contains("sip") || normalized.contains("aip") -> {
-                AssistantMessage(
-                    id = "bot_${UUID.randomUUID()}",
-                    isUser = false,
-                    text = "Het OAIS-referentiemodel (ISO 14721) onderscheidt 6 functionele hoofdonderdelen binnen een digitaal archiefdepot:\n\n" +
-                            "1. **Ingest**: Ontvangst, virusscan en validatie van het Submission Information Package (SIP).\n" +
-                            "2. **Archival Storage**: Duurzame opslag, redundante bit-preservation en fixity/checksum-controles (MD5/SHA-256) van het Archival Information Package (AIP).\n" +
-                            "3. **Data Management**: Beheer en indexering van beschrijvende en administratieve metadata.\n" +
-                            "4. **Administration**: Beleid, audits, certificering (CoreTrustSeal) en contractbeheer.\n" +
-                            "5. **Preservation Planning**: Monitoring van bestandsformaatveroudering (via PRONOM/DROID) en migratiestrategieën.\n" +
-                            "6. **Access**: Verstrekking van Dissemination Information Packages (DIP) via het zoeksysteem.\n\n" +
-                            "In Nederland vormen de NDE- en KIA-handreikingen de leidraad voor de praktische inrichting van e-depots.",
-                    citations = listOf(
-                        Citation(
-                            title = "ISO 14721:2012 Space data and information transfer systems — OAIS",
-                            institution = "ISO / CCSDS",
-                            date = "2012",
-                            url = "https://public.ccsds.org/pubs/650x0m2.pdf"
-                        ),
-                        Citation(
-                            title = "DPC Digital Preservation Handbook (2nd Edition)",
-                            institution = "Digital Preservation Coalition",
-                            date = "2026",
-                            url = "https://www.dpconline.org/handbook"
-                        )
-                    )
-                )
-            }
-
-            normalized.contains("archiefwet") || normalized.contains("overbrenging") || normalized.contains("termijn") || normalized.contains("openbaar") -> {
-                AssistantMessage(
-                    id = "bot_${UUID.randomUUID()}",
-                    isUser = false,
-                    text = "In de huidige Archiefwet 1995 (art. 12) geldt voor overheidsorganen een overbrengingstermijn van 20 jaar naar een archiefbewaarplaats.\n\n" +
-                            "**Modernisering Archiefwet:**\n" +
-                            "Het wetsvoorstel verkort deze termijn structureel naar **10 jaar** om snellere openbaarheid van digitale overheidsbescheiden te realiseren.\n\n" +
-                            "**Kernpunten:**\n" +
-                            "• 'Archivering bij de bron': overheden moeten informatiesystemen vanaf het ontwerp compliant maken met standaarden (zoals MDTO).\n" +
-                            "• Openbaarheid is het uitgangspunt. Beperkingen mogen uitsluitend worden gesteld op specifieke wettelijke gronden (zoals staatsveiligheid of de AVG, conform art. 15 Archiefwet).",
-                    citations = listOf(
-                        Citation(
-                            title = "Archiefwet 1995 & Wetsvoorstel Modernisering",
-                            institution = "Rijksoverheid / Nationaal Archief",
-                            date = "2026",
-                            url = "https://www.nationaalarchief.nl/archiveren/kennisbank/modernisering-archiefwet"
-                        ),
-                        Citation(
-                            title = "MDTO - Metagegevens voor Duurzaam Toegankelijke Overheidsinformatie",
-                            institution = "Nationaal Archief",
-                            date = "2026",
-                            url = "https://www.nationaalarchief.nl/archiveren/kennisbank/mdto"
-                        )
-                    )
-                )
-            }
-
-            normalized.contains("htr") || normalized.contains("handschrift") || normalized.contains("transkribus") || normalized.contains("loghi") || normalized.contains("ocr") -> {
-                AssistantMessage(
-                    id = "bot_${UUID.randomUUID()}",
-                    isUser = false,
-                    text = "Voor Handgeschreven Tekstherkenning (HTR) in Nederlandse archieven worden momenteel twee technologieën breed ingezet:\n\n" +
-                            "1. **Transkribus (READ-COOP)**: Uitermate geschikt voor wisselende 16e- en 17e-eeuwse notariële en schepenakten. Gebruikt diepe neurale netwerken (PyLaia).\n" +
-                            "2. **Loghi (KNAW Huygens / Nationaal Archief)**: Open-source modulaire HTR-pijplijn met geautomatiseerde lay-outanalyse (baseline detection) en hoge doorvoersnelheid voor miljoenen scans.\n\n" +
-                            "**Kwaliteitsborging:** Vermeld bij publieke zoekfuncties altijd de berekende Character Error Rate (CER) en bied gebruikers de optie om de originele scan naast de transcriptie te zien.",
-                    citations = listOf(
-                        Citation(
-                            title = "Loghi HTR Pipeline Documentation",
-                            institution = "KNAW Humanities Cluster & Nationaal Archief",
-                            date = "2026",
-                            url = "https://github.com/knaw-huc/loghi"
-                        ),
-                        Citation(
-                            title = "KIA Werkgroep HTR & AI in Archieven",
-                            institution = "Kennisnetwerk Informatie en Archief",
-                            date = "2026",
-                            url = "https://kia.pleio.nl"
-                        )
-                    )
-                )
-            }
-
-            normalized.contains("isad") || normalized.contains("ric") || normalized.contains("metadata") -> {
-                AssistantMessage(
-                    id = "bot_${UUID.randomUUID()}",
-                    isUser = false,
-                    text = "In de internationale archivistiek vindt momenteel de fundamentele transitie plaats van ISAD(G) naar Records in Contexts (RiC):\n\n" +
-                            "• **ISAD(G)**: Hanteert een strikt hiërarchische boomstructuur (Archief -> Afdeling -> Reeks -> Dossier -> Stuk).\n" +
-                            "• **Records in Contexts (ICA RiC)**: Een multidimensionaal graafmodel (Ontologie/Linked Data). Hiermee kunnen relaties tussen archiefvormers, functies, activiteiten en documenten veel flexibeler en realistischer worden gemodelleerd zonder starre hiërarchieën.\n\n" +
-                            "In Nederland wordt RiC veelal geïmplementeerd via het NDE Termennetwerk en het MDTO-profiel.",
-                    citations = listOf(
-                        Citation(
-                            title = "Records in Contexts (RiC-O) Ontology v1.0",
-                            institution = "International Council on Archives (ICA)",
-                            date = "2026",
-                            url = "https://www.ica.org/en/records-in-contexts-ontology"
-                        )
-                    )
-                )
-            }
-
-            else -> {
-                AssistantMessage(
-                    id = "bot_${UUID.randomUUID()}",
-                    isUser = false,
-                    text = "Vraag: \"$query\"\n\n" +
-                            "**Verificatiestatus:** Voor deze specifieke zoekterm of vraag zijn geen met 100% zekerheid geverifieerde gegevens aangetroffen in de lokale kennisbank.\n\n" +
-                            "Conform het nultolerantiebeleid voor AI-halucinaties speculeert de Archief-Assistent niet over onbevestigde archiefstukken, inventarisnummers of gebeurtenissen. Wij verwijzen u rechtstreeks door naar de officiële bronnen:\n" +
-                            "• **Nationaal Archief Catalogus**: www.nationaalarchief.nl/onderzoeken/archief\n" +
-                            "• **Open Archieven (Bronnen en Akten)**: www.openarchieven.nl\n" +
-                            "• **Kennisnetwerk Informatie en Archief (KIA)**: kia.pleio.nl",
-                    citations = listOf(
-                        Citation(
-                            title = "Officiële Archieven Zoekportal",
-                            institution = "Nationaal Archief (Den Haag)",
-                            date = "2026",
-                            url = "https://www.nationaalarchief.nl/onderzoeken/archief"
-                        ),
-                        Citation(
-                            title = "Open Archieven Aggregator",
-                            institution = "Coret Genealogie / Open Data",
-                            date = "2026",
-                            url = "https://www.openarchieven.nl"
-                        )
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun rateAnswer(messageId: String, isPositive: Boolean) = withContext(Dispatchers.IO) {
-        val rating = if (isPositive) "POSITIVE" else "NEGATIVE"
-        assistantDao?.updateRating(messageId, rating)
-        _inMemoryMessages.value = _inMemoryMessages.value.map {
-            if (it.id == messageId) it.copy(rating = rating) else it
-        }
-    }
-
-    suspend fun clearHistory() = withContext(Dispatchers.IO) {
-        assistantDao?.clearHistory()
-        assistantDao?.insertMessage(initialWelcome.toEntity())
-        _inMemoryMessages.value = listOf(initialWelcome)
-    }
-
-    private fun AssistantMessage.toEntity(): AssistantMessageEntity {
-        val citationsSerialized = citations.joinToString(";;;") { "${it.title}|${it.institution}|${it.date}|${it.url}" }
-        return AssistantMessageEntity(
-            id = id,
-            isUser = isUser,
-            text = text,
-            citationsRaw = citationsSerialized,
-            rating = rating,
-            timestamp = System.currentTimeMillis()
-        )
-    }
-
-    private fun AssistantMessageEntity.toModel(): AssistantMessage {
-        val citationList = if (citationsRaw.isBlank()) emptyList() else {
-            citationsRaw.split(";;;").mapNotNull { entry ->
-                val parts = entry.split("|")
-                if (parts.size >= 4) {
-                    Citation(title = parts[0], institution = parts[1], date = parts[2], url = parts[3])
-                } else null
-            }
-        }
-        return AssistantMessage(
-            id = id,
-            isUser = isUser,
-            text = text,
-            citations = citationList,
-            rating = rating
-        )
-    }
-
-    fun generateSummary(title: String, content: String, category: String): AiArticleSummary {
-        val cleanTitle = title.trim()
-        val normalizedSentences = content
-            .replace("\n", " ")
-            .split(Regex("(?<=[.!?])\\s+"))
-            .map { it.trim() }
-            .filter { it.length > 24 }
-            .distinct()
-
-        val executiveSummary = if (normalizedSentences.isNotEmpty()) {
-            normalizedSentences.first()
-        } else {
-            "$cleanTitle ($category)"
-        }
-
-        val takeaways = if (normalizedSentences.size > 1) {
-            normalizedSentences.drop(1).take(3)
-        } else {
-            listOf(
-                content.trim().take(160).let { if (content.length > 160) "$it…" else it }.ifBlank { cleanTitle }
-            )
-        }
-
-        val standard = when {
-            category.contains("Wet", ignoreCase = true) -> "Archiefwet 1995 & Woo richtlijnen"
-            category.contains("AI", ignoreCase = true) || category.contains("HTR", ignoreCase = true) -> "HTR Benchmark & Algoritmische Transparantie"
-            category.contains("Data", ignoreCase = true) || category.contains("Meta", ignoreCase = true) -> "NDE Linked Open Data & PREMIS"
-            else -> "ISO 14721 (OAIS) & ISO 15489"
-        }
-        val advice = "Raadpleeg altijd de officiële bronpagina voor de volledige context en geldende bewaartermijnen."
-        return AiArticleSummary(
-            executiveSummary = executiveSummary,
-            keyTakeaways = takeaways,
-            archivalStandard = standard,
-            practicalAdvice = advice,
-            confidenceBadge = "Extractieve samenvatting uit brontekst"
-        )
-    }
-}
 
 data class AiArticleSummary(
     val executiveSummary: String,
     val keyTakeaways: List<String>,
     val archivalStandard: String,
-    val practicalAdvice: String,
-    val confidenceBadge: String = "Extractieve samenvatting uit brontekst"
+    val practicalAdvice: String
 )
+
+class AiAssistantRepository(private val database: ArchiefDatabase? = null) {
+
+    private val assistantDao = database?.assistantDao()
+    private val inMemoryMessages = MutableStateFlow<List<AssistantMessage>>(emptyList())
+
+    companion object {
+        private const val TAG = "AiAssistantRepo"
+        const val MODEL_NAME = "gemini-3.8-flash"
+        private const val TIMEOUT_MS = 60_000L
+
+        private const val SYSTEM_PROMPT = """
+            You are Archief-Assistent, an authoritative archival science, records management, and cultural heritage assistant built into ArchiefHub.
+            Core rules:
+            1. Respond strictly in the user's requested language (Dutch 'nl', English 'en', German 'de', French 'fr', or Spanish 'es').
+            2. Ground answers in authentic archival standards and legislation: OAIS (ISO 14721), ISAD(G), ISAAR(CPF), Records in Contexts (RiC), PREMIS, Dublin Core, Europeana Data Model (EDM), MDTO, AVG/GDPR Art. 89, Dutch Archiefwet, and HTR/AI provenance ethics.
+            3. Never invent archival record identifiers, laws, URLs, or personal names. If uncertain or jurisdiction-specific verification is required, explicitly advise verifying at the official institution (Nationaal Archief, KVAN, NDE, DPC, ICA, Europeana, PARES, FranceArchives, Bundesarchiv, The National Archives UK).
+            4. Keep responses concise, structured, and practical for archivists, researchers, and heritage professionals. Do not give legally binding counsel.
+        """
+    }
+
+    private val chatModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.35f
+                maxOutputTokens = 1400
+            },
+            systemInstruction = content {
+                text(SYSTEM_PROMPT.trimIndent())
+            }
+        )
+    }
+
+    private val summarySchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "executiveSummary" to Schema.string(
+                    description = "Concise 2-3 sentence summary of the archival article in the requested language."
+                ),
+                "keyTakeaways" to Schema.array(
+                    items = Schema.string(),
+                    description = "3 to 4 concise bullet takeaways relevant to archivists and heritage professionals."
+                ),
+                "archivalStandard" to Schema.string(
+                    description = "Primary standard, legislation, or framework referenced (e.g., OAIS, MDTO, EDM, Archiefwet, AVG Art. 89)."
+                ),
+                "practicalAdvice" to Schema.string(
+                    description = "1-2 sentences of practical guidance for heritage institutions or researchers."
+                )
+            )
+        )
+    }
+
+    private val summaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.2f
+                responseMimeType = "application/json"
+                responseSchema = summarySchema
+            }
+        )
+    }
+
+    val messagesFlow: Flow<List<AssistantMessage>> = if (assistantDao != null) {
+        assistantDao.getAllMessages().map { entities ->
+            entities.map { entity ->
+                AssistantMessage(
+                    id = entity.id,
+                    isUser = entity.isUser,
+                    text = entity.text,
+                    citations = parseCitations(entity.citationsRaw),
+                    rating = entity.rating,
+                    timestamp = entity.timestamp
+                )
+            }
+        }
+    } else {
+        inMemoryMessages
+    }
+
+    suspend fun saveUserMessage(text: String): AssistantMessage {
+        val msg = AssistantMessage(
+            id = "msg_u_${UUID.randomUUID()}",
+            isUser = true,
+            text = text
+        )
+        persistMessage(msg)
+        return msg
+    }
+
+    suspend fun saveAssistantMessage(text: String, citations: List<Citation>): AssistantMessage {
+        val msg = AssistantMessage(
+            id = "msg_a_${UUID.randomUUID()}",
+            isUser = false,
+            text = text,
+            citations = citations
+        )
+        persistMessage(msg)
+        return msg
+    }
+
+    fun streamAssistantResponse(
+        question: String,
+        languageCode: String,
+        history: List<AssistantMessage>
+    ): Flow<String> = flow {
+        val langName = when (languageCode.lowercase()) {
+            "en" -> "English"
+            "de" -> "German (Deutsch)"
+            "fr" -> "French (Français)"
+            "es" -> "Spanish (Español)"
+            else -> "Dutch (Nederlands)"
+        }
+
+        val chatHistory = history
+            .filter { it.text.isNotBlank() }
+            .takeLast(8)
+            .map { msg ->
+                content(role = if (msg.isUser) "user" else "model") {
+                    text(msg.text)
+                }
+            }
+
+        val prompt = "Language preference: $langName ($languageCode).\nUser question: $question"
+        val accumulated = StringBuilder()
+
+        try {
+            withTimeout(TIMEOUT_MS) {
+                val chat = chatModel.startChat(history = chatHistory)
+                chat.sendMessageStream(prompt).collect { chunk ->
+                    val chunkText = chunk.text.orEmpty()
+                    if (chunkText.isNotEmpty()) {
+                        accumulated.append(chunkText)
+                        emit(accumulated.toString())
+                    }
+                }
+            }
+            if (accumulated.isBlank()) {
+                throw IllegalStateException("AI model returned an empty response.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini streaming failed", e)
+            throw e
+        }
+    }
+
+    suspend fun summarizeArticle(
+        newsItem: NewsItem,
+        languageCode: String
+    ): AiArticleSummary {
+        val langName = when (languageCode.lowercase()) {
+            "en" -> "English"
+            "de" -> "German (Deutsch)"
+            "fr" -> "French (Français)"
+            "es" -> "Spanish (Español)"
+            else -> "Dutch (Nederlands)"
+        }
+        val prompt = """
+            Produce a structured JSON archival summary strictly in $langName ($languageCode).
+            Title: ${newsItem.title}
+            Source: ${newsItem.sourceName}
+            Category: ${newsItem.category}
+            Summary: ${newsItem.summary}
+            Full Details: ${newsItem.fullSummary}
+        """.trimIndent()
+
+        return try {
+            val response = withTimeout(TIMEOUT_MS) {
+                summaryModel.generateContent(prompt)
+            }
+            val rawJson = response.text
+                ?: throw IllegalStateException("AI summary returned empty response.")
+            parseArticleSummaryJson(rawJson)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini structured summary failed", e)
+            throw e
+        }
+    }
+
+    fun parseArticleSummaryJson(rawJson: String): AiArticleSummary {
+        val json = JSONObject(rawJson)
+        val exec = json.optString("executiveSummary").trim()
+        val array = json.optJSONArray("keyTakeaways")
+        val takeaways = if (array != null) {
+            (0 until array.length()).mapNotNull { idx ->
+                array.optString(idx)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        } else {
+            emptyList()
+        }
+        val standard = json.optString("archivalStandard").trim()
+        val advice = json.optString("practicalAdvice").trim()
+        return AiArticleSummary(
+            executiveSummary = exec,
+            keyTakeaways = takeaways,
+            archivalStandard = standard,
+            practicalAdvice = advice
+        )
+    }
+
+    fun extractRelevantCitations(question: String, answerText: String): List<Citation> {
+        val combined = "$question $answerText".lowercase()
+        val catalog = listOf(
+            listOf("nationaal archief", "archiefwet", "mdto", "overbrenging", "nl") to Citation(
+                title = "Nationaal Archief — Kennisbank & Wetgeving",
+                institution = "Nationaal Archief (Den Haag)",
+                date = "Officieel portaal",
+                url = "https://www.nationaalarchief.nl/"
+            ),
+            listOf("oais", "iso 14721", "e-depot", "bitcurator", "preserv", "dpc", "sip", "aip") to Citation(
+                title = "Digital Preservation Handbook (OAIS / ISO 14721)",
+                institution = "Digital Preservation Coalition (DPC)",
+                date = "Standaard",
+                url = "https://www.dpconline.org/digipres/guidance-and-good-practice"
+            ),
+            listOf("isad", "ric", "ica", "isaar", "archiefbeschrij") to Citation(
+                title = "ICA Standards — ISAD(G) & Records in Contexts",
+                institution = "International Council on Archives (ICA)",
+                date = "Internationaal",
+                url = "https://www.ica.org/"
+            ),
+            listOf("nde", "linked data", "termennetwerk", "uri", "rdf") to Citation(
+                title = "Netwerk Digitaal Erfgoed — Referentiearchitectuur",
+                institution = "NDE",
+                date = "Architectuur",
+                url = "https://netwerkdigitaalerfgoed.nl/"
+            ),
+            listOf("europeana", "edm", "dublin core", "iiif") to Citation(
+                title = "Europeana Data Model (EDM) Documentation",
+                institution = "Europeana Pro",
+                date = "Standaard",
+                url = "https://pro.europeana.eu/page/edm-documentation"
+            ),
+            listOf("kvan", "avg", "gdpr", "openbaar", "verordening", "htr", "ocr", "ai") to Citation(
+                title = "KVAN — Kennisnetwerk & Beroepsethiek",
+                institution = "KVAN / KIA",
+                date = "Vakorganisatie",
+                url = "https://www.kvan.nl/"
+            ),
+            listOf("france", "siaf") to Citation(
+                title = "FranceArchives (SIAF)",
+                institution = "Archives de France",
+                date = "Nationaal portaal",
+                url = "https://francearchives.gouv.fr/"
+            ),
+            listOf("pares", "spaan", "espana", "españa") to Citation(
+                title = "PARES — Portal de Archivos Españoles",
+                institution = "Ministerio de Cultura",
+                date = "Nationaal portaal",
+                url = "https://pares.cultura.gob.es/"
+            ),
+            listOf("bundesarchiv", "deutsch") to Citation(
+                title = "Das Bundesarchiv",
+                institution = "Bundesarchiv Deutschland",
+                date = "Federaal portaal",
+                url = "https://www.bundesarchiv.de/"
+            )
+        )
+
+        val matched = catalog.filter { (keywords, _) ->
+            keywords.any { kw ->
+                if (kw.length <= 4 && !kw.contains(" ")) {
+                    Regex("\\b${Regex.escape(kw)}\\b").containsMatchIn(combined)
+                } else {
+                    combined.contains(kw)
+                }
+            }
+        }.map { it.second }
+
+        return if (matched.isNotEmpty()) {
+            matched.distinctBy { it.url }.take(3)
+        } else {
+            listOf(
+                Citation(
+                    title = "International Council on Archives (ICA)",
+                    institution = "ICA",
+                    date = "Standaardportaal",
+                    url = "https://www.ica.org/"
+                ),
+                Citation(
+                    title = "Nationaal Archief Kennisbank",
+                    institution = "Nationaal Archief",
+                    date = "Officieel portaal",
+                    url = "https://www.nationaalarchief.nl/"
+                )
+            )
+        }
+    }
+
+    private suspend fun persistMessage(msg: AssistantMessage) {
+        if (assistantDao != null) {
+            assistantDao.insertMessage(
+                AssistantMessageEntity(
+                    id = msg.id,
+                    isUser = msg.isUser,
+                    text = msg.text,
+                    citationsRaw = serializeCitations(msg.citations),
+                    rating = msg.rating,
+                    timestamp = msg.timestamp
+                )
+            )
+        } else {
+            inMemoryMessages.value = inMemoryMessages.value + msg
+        }
+    }
+
+    suspend fun rateMessage(messageId: String, rating: String) {
+        assistantDao?.updateRating(messageId, rating)
+        inMemoryMessages.value = inMemoryMessages.value.map {
+            if (it.id == messageId) it.copy(rating = rating) else it
+        }
+    }
+
+    suspend fun clearHistory() {
+        assistantDao?.clearHistory()
+        inMemoryMessages.value = emptyList()
+    }
+
+    private fun serializeCitations(citations: List<Citation>): String {
+        return citations.joinToString(";;;") {
+            listOf(it.title, it.institution, it.date, it.url)
+                .joinToString("|") { field -> field.replace("|", " ").replace(";;;", " ") }
+        }
+    }
+
+    private fun parseCitations(raw: String): List<Citation> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(";;;").mapNotNull { entry ->
+            val parts = entry.split("|")
+            if (parts.size >= 4) {
+                Citation(parts[0], parts[1], parts[2], parts[3])
+            } else {
+                null
+            }
+        }
+    }
+}

@@ -5,7 +5,7 @@ import com.example.data.local.BlockedUserEntity
 import com.example.data.local.ContentReportEntity
 import com.example.data.local.ForumReplyEntity
 import com.example.data.local.ForumTopicEntity
-import com.example.data.local.RecentlyViewedDao
+import com.example.data.local.NewsItemEntity
 import com.example.data.local.RecentlyViewedEntity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.ArchivalUser
@@ -22,6 +22,8 @@ import com.example.data.model.ReportedTopic
 import com.example.data.model.SpecialCalendarDay
 import com.example.data.model.SpecialDayCategory
 import com.example.data.model.VacancyItem
+import com.example.data.model.normalizeFirestoreSavedItemType
+import com.example.util.LocalizedDateFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,11 +46,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import com.example.util.DutchDateFormatter
 
-class ArchiefRepository(private val database: ArchiefDatabase? = null) {
+class ArchiefRepository(
+    private val database: ArchiefDatabase? = null,
+    private val firestoreRepository: FirestoreRepository? = null
+) {
 
     private val savedItemDao = database?.savedItemDao()
+    private val newsDao = database?.newsDao()
     private val moderationDao = database?.moderationDao()
     private val forumDao = database?.forumDao()
     private val recentlyViewedDao = database?.recentlyViewedDao()
@@ -57,6 +62,11 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    private val _lastUpdatedTime = MutableStateFlow(
+        LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+    )
+    val lastUpdatedTime: StateFlow<String> = _lastUpdatedTime.asStateFlow()
 
     private val _lastUpdatedDisplay = MutableStateFlow(
         "Vandaag ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
@@ -275,13 +285,28 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
         )
     )
 
-    // Events Calendar (Seminars, Congressen, Cursussen, Webinars, Bijeenkomsten)
-    // Dynamically initialized relative to LocalDate.now()
-    val events: List<EventItem> get() = buildCurrentEvents()
+    @Volatile
+    private var cachedEventsDate: LocalDate? = null
+    @Volatile
+    private var cachedEvents: List<EventItem> = emptyList()
 
-    private fun buildCurrentEvents(): List<EventItem> {
-        val today = LocalDate.now()
-        val localeNl = Locale("nl")
+    // Events Calendar (Seminars, Congressen, Cursussen, Webinars, Bijeenkomsten)
+    // Cached per LocalDate to avoid allocating ZonedDateTime lists on every read
+    val events: List<EventItem>
+        get() {
+            val today = LocalDate.now()
+            val existing = cachedEvents
+            if (cachedEventsDate == today && existing.isNotEmpty()) {
+                return existing
+            }
+            val built = buildCurrentEvents(today)
+            cachedEvents = built
+            cachedEventsDate = today
+            return built
+        }
+
+    private fun buildCurrentEvents(today: LocalDate = LocalDate.now()): List<EventItem> {
+        val localeNl = Locale.forLanguageTag("nl")
 
         fun createEvent(
             id: String,
@@ -303,9 +328,9 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
         ): EventItem {
             val startZdt = targetDate.atTime(startHour, startMin).atZone(ZoneId.systemDefault())
             val endZdt = targetDate.atTime(endHour, endMin).atZone(ZoneId.systemDefault())
-            val monthStr = DutchDateFormatter.getMonthAbbr(targetDate.monthValue).uppercase()
-            val weekdayStr = DutchDateFormatter.getWeekdayAbbr(targetDate)
-            val dateDisplay = "${targetDate.dayOfMonth} ${DutchDateFormatter.getMonthAbbr(targetDate.monthValue)} ${targetDate.year}"
+            val monthStr = LocalizedDateFormatter.getMonthAbbr(targetDate.monthValue, "nl").uppercase()
+            val weekdayStr = LocalizedDateFormatter.getWeekdayAbbr(targetDate, "nl")
+            val dateDisplay = "${targetDate.dayOfMonth} ${LocalizedDateFormatter.getMonthAbbr(targetDate.monthValue, "nl")} ${targetDate.year}"
             val timeDisplay = String.format(Locale.ROOT, "%02d:%02d - %02d:%02d CET", startHour, startMin, endHour, endMin)
 
             return EventItem(
@@ -554,11 +579,34 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
 
     private val _forumReplies = MutableStateFlow<Map<String, List<ForumReply>>>(emptyMap())
 
-    // Flow of news items
-    val newsItems: Flow<List<NewsItem>> = _newsItems
+    val newsItems: Flow<List<NewsItem>> = if (newsDao != null) {
+        combine(_newsItems, newsDao.getAllCachedNews()) { curated, cached ->
+            val cachedItems = cached.map { entity ->
+                NewsItem(
+                    id = entity.id,
+                    title = entity.title,
+                    summary = entity.summary,
+                    fullSummary = entity.fullSummary,
+                    sourceName = entity.sourceName,
+                    sourceUrl = entity.sourceUrl,
+                    publishedDate = entity.publishedDate,
+                    countryCode = entity.countryCode,
+                    languageCode = entity.languageCode,
+                    category = entity.category,
+                    rights = entity.rights,
+                    verificationDate = entity.verificationDate,
+                    readTimeMinutes = entity.readTimeMinutes,
+                    publishedEpochMillis = entity.publishedEpochMillis
+                )
+            }
+            (cachedItems + curated).distinctBy { it.id }
+        }
+    } else {
+        _newsItems
+    }
 
     fun fetchArchiveNews(location: String): Flow<List<NewsItem>> {
-        return _newsItems.map { list ->
+        return newsItems.map { list ->
             val locUpper = location.trim().uppercase()
             val locLower = location.trim().lowercase()
             val filtered = list.filter {
@@ -577,21 +625,42 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
     }
 
     /**
-     * Synchronizes latest official Rijksoverheid RSS items when online and updates freshness timestamp.
-     * Falls back silently to curated verified sources when offline or blocked.
+     * Synchronizes latest official Rijksoverheid RSS items when online and caches them in Room.
      */
     suspend fun syncLatestArchiveData(): Boolean = withContext(Dispatchers.IO) {
         val fetched = fetchRijksoverheidRssItems("https://feeds.rijksoverheid.nl/nieuws.rss")
+        val timeStr = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        _lastUpdatedTime.value = timeStr
+        _lastUpdatedDisplay.value = "Vandaag $timeStr"
+
         if (fetched.isNotEmpty()) {
             val existingIds = _newsItems.value.map { it.id }.toSet()
             val newUnique = fetched.filter { it.id !in existingIds }
             if (newUnique.isNotEmpty()) {
                 _newsItems.value = (newUnique + _newsItems.value).distinctBy { it.id }
+                newsDao?.insertAll(
+                    newUnique.map { item ->
+                        NewsItemEntity(
+                            id = item.id,
+                            title = item.title,
+                            summary = item.summary,
+                            fullSummary = item.fullSummary,
+                            sourceName = item.sourceName,
+                            sourceUrl = item.sourceUrl,
+                            publishedDate = item.publishedDate,
+                            countryCode = item.countryCode,
+                            languageCode = item.languageCode,
+                            category = item.category,
+                            rights = item.rights,
+                            verificationDate = item.verificationDate,
+                            readTimeMinutes = item.readTimeMinutes,
+                            publishedEpochMillis = item.publishedEpochMillis
+                        )
+                    }
+                )
             }
-            _lastUpdatedDisplay.value = "Vandaag ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
             true
         } else {
-            _lastUpdatedDisplay.value = "Vandaag ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
             false
         }
     }
@@ -765,10 +834,16 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
 
     fun isItemSaved(id: String): Flow<Boolean> = savedItemDao?.isItemSaved(id) ?: MutableStateFlow(false)
 
+    suspend fun syncSavedItemsFromCloud(cloudItems: List<SavedItemEntity>) {
+        if (savedItemDao != null && cloudItems.isNotEmpty()) {
+            savedItemDao.saveAll(cloudItems)
+        }
+    }
+
     suspend fun saveNewsItem(news: NewsItem) {
         val entity = SavedItemEntity(
             id = news.id,
-            itemType = ContentType.NEWS.name,
+            itemType = normalizeFirestoreSavedItemType(ContentType.NEWS.name),
             title = news.title,
             summary = news.summary,
             content = news.fullSummary,
@@ -780,32 +855,34 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
             rights = news.rights
         )
         savedItemDao?.saveItem(entity)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertSavedItem(entity)
     }
 
     suspend fun saveEventItem(event: EventItem) {
         val entity = SavedItemEntity(
             id = event.id,
-            itemType = ContentType.EVENT.name,
+            itemType = normalizeFirestoreSavedItemType(ContentType.EVENT.name),
             title = event.title,
             summary = "${event.dateDisplay} • ${event.locationOrOnline} • ${event.organizer}",
-            content = "Organisator: ${event.organizer}\nTijd: ${event.timeDisplay} (${event.timeZone})\nPrijs: ${event.price}\nAanmeldtermijn: ${event.registrationDeadline}",
+            content = "${event.organizer}\n${event.timeDisplay} (${event.timeZone})\n${event.price}\n${event.registrationDeadline}",
             sourceName = event.organizer,
             sourceUrl = event.sourceUrl,
             dateDisplay = event.dateDisplay,
             category = event.category,
             country = "NL",
-            rights = "Evenementinformatie / Publiek"
+            rights = "Public Event Information"
         )
         savedItemDao?.saveItem(entity)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertSavedItem(entity)
     }
 
     suspend fun saveDossierItem(dossier: DossierItem) {
         val entity = SavedItemEntity(
             id = dossier.id,
-            itemType = ContentType.DOSSIER.name,
+            itemType = normalizeFirestoreSavedItemType(ContentType.DOSSIER.name),
             title = dossier.title,
             summary = dossier.subtitle,
-            content = "${dossier.summary}\n\nKernpunten:\n" + dossier.keyPoints.joinToString("\n• ", "• "),
+            content = "${dossier.summary}\n\n" + dossier.keyPoints.joinToString("\n• ", "• "),
             sourceName = dossier.expertReviewer,
             sourceUrl = "https://www.nationaalarchief.nl/",
             dateDisplay = dossier.publishedDate,
@@ -814,15 +891,16 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
             rights = dossier.rights
         )
         savedItemDao?.saveItem(entity)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertSavedItem(entity)
     }
 
     suspend fun saveArchiveRecord(record: ArchiveRecord) {
         val entity = SavedItemEntity(
             id = record.id,
-            itemType = ContentType.ARCHIVE_RECORD.name,
+            itemType = normalizeFirestoreSavedItemType(ContentType.ARCHIVE_RECORD.name),
             title = record.title,
             summary = "${record.institution} • ${record.datePeriod} • ${record.collectionName}",
-            content = "${record.description}\n\nBlijvende link: ${record.persistentUrl}",
+            content = "${record.description}\n\nPID: ${record.persistentUrl}",
             sourceName = record.institution,
             sourceUrl = record.persistentUrl,
             dateDisplay = record.datePeriod,
@@ -831,14 +909,17 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
             rights = record.rightsStatement
         )
         savedItemDao?.saveItem(entity)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertSavedItem(entity)
     }
 
     suspend fun removeItem(id: String) {
         savedItemDao?.deleteItemById(id)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.deleteSavedItem(id)
     }
 
     suspend fun clearSavedItems() {
         savedItemDao?.clearAll()
+        firestoreRepository?.takeIf { it.currentUser() != null }?.clearAllSavedItems()
     }
 
     // Forum operations
@@ -1250,7 +1331,7 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
     suspend fun saveVacancy(vacancy: VacancyItem) {
         val entity = SavedItemEntity(
             id = vacancy.id,
-            itemType = ContentType.VACANCY.name,
+            itemType = normalizeFirestoreSavedItemType(ContentType.VACANCY.name),
             title = vacancy.title,
             summary = "${vacancy.organization} • ${vacancy.location} • ${vacancy.employmentType} (${vacancy.hoursPerWeek})",
             content = vacancy.summary,
@@ -1262,6 +1343,7 @@ class ArchiefRepository(private val database: ArchiefDatabase? = null) {
             rights = "Officieel portaal"
         )
         savedItemDao?.saveItem(entity)
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertSavedItem(entity)
     }
 
     suspend fun resolveReportedTopic(topicId: String, removeTopic: Boolean) {
@@ -1336,8 +1418,8 @@ object DutchHolidays {
             title: String,
             description: String
         ): SpecialCalendarDay {
-            val mStr = DutchDateFormatter.getMonthAbbr(date.monthValue).uppercase()
-            val wStr = DutchDateFormatter.getWeekdayAbbr(date)
+            val mStr = LocalizedDateFormatter.getMonthAbbr(date.monthValue, "nl").uppercase()
+            val wStr = LocalizedDateFormatter.getWeekdayAbbr(date, "nl")
             return SpecialCalendarDay(
                 id = "${id}_$year",
                 dayNumber = date.dayOfMonth,

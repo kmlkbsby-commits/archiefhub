@@ -1,134 +1,159 @@
 package com.example.data.auth
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.example.R
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
-import kotlinx.coroutines.Dispatchers
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-/**
- * Result representing the outcome of a Google Sign-In attempt.
- */
-sealed class SignInResult {
-    data class Success(
-        val email: String,
-        val displayName: String,
-        val photoUrl: String? = null
-    ) : SignInResult()
-
-    data class Error(val message: String) : SignInResult()
-    data object Cancelled : SignInResult()
+sealed interface GoogleSignInResult {
+    data class Success(val user: FirebaseUser) : GoogleSignInResult
+    data object Cancelled : GoogleSignInResult
+    data class Error(val message: String) : GoogleSignInResult
 }
 
-/**
- * Production-ready Google Authentication wrapper for Jetpack Compose.
- *
- * Uses Android Jetpack Credential Manager as primary authentication flow,
- * with fallback support and graceful cancellation handling.
- *
- * Setup Guide:
- * 1. Generate SHA-1 fingerprint in Android Studio: Gradle -> Tasks -> android -> signingReport
- * 2. In Google Cloud Console (APIs & Services -> Credentials), create an OAuth 2.0 Client ID for Android
- *    using your package name (`com.aistudio.archiefhub.nlarch`) and the SHA-1.
- * 3. Provide the Web Client ID (client_type 3) to the server or BuildConfig.
- */
-class GoogleAuthUiClient(
-    private val context: Context,
-    private val serverClientId: String? = null
-) {
-    private val credentialManager = CredentialManager.create(context)
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+class GoogleAuthUiClient(private val context: Context) {
+
+    private val credentialManager by lazy { CredentialManager.create(context.applicationContext) }
+    private val auth by lazy { Firebase.auth }
+
+    fun getCurrentFirebaseUser(): FirebaseUser? = auth.currentUser
 
     /**
-     * Executes the Google Sign-In flow using CredentialManager.
-     * Guaranteed to never throw unhandled runtime exceptions.
+     * Interactive Sign-In using GetSignInWithGoogleOption (1 option per GetCredentialRequest).
      */
-    suspend fun signIn(): SignInResult = withContext(Dispatchers.IO) {
-        try {
-            // Check if standard Google Sign-In account is already cached on device
-            val lastSignedInAccount = GoogleSignIn.getLastSignedInAccount(context)
-            if (lastSignedInAccount != null && lastSignedInAccount.email != null) {
-                return@withContext SignInResult.Success(
-                    email = lastSignedInAccount.email ?: "archivaris@erfgoed.nl",
-                    displayName = lastSignedInAccount.displayName ?: "Archiefprofessional",
-                    photoUrl = lastSignedInAccount.photoUrl?.toString()
-                )
-            }
+    suspend fun signInInteractive(activityContext: Context): GoogleSignInResult {
+        val activity = activityContext.findActivity()
+            ?: return GoogleSignInResult.Error("Unable to resolve an active screen for Google Sign-In.")
 
-            // If a serverClientId is provided, configure the Google ID Credential request
-            if (!serverClientId.isNullOrBlank()) {
-                val googleIdOption = com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(
-                    serverClientId = serverClientId
-                ).build()
-
-                val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
-                    .build()
-
-                val result = credentialManager.getCredential(
-                    request = request,
-                    context = context
-                )
-
-                val credential = result.credential
-                if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    try {
-                        val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
-                        return@withContext SignInResult.Success(
-                            email = googleIdToken.id,
-                            displayName = googleIdToken.displayName ?: "Archiefprofessional",
-                            photoUrl = googleIdToken.profilePictureUri?.toString()
-                        )
-                    } catch (e: GoogleIdTokenParsingException) {
-                        Log.e("GoogleAuthUiClient", "Failed to parse Google ID token", e)
-                        return@withContext SignInResult.Error("Ongeldig ID token ontvangen: ${e.localizedMessage}")
-                    }
-                }
-            }
-
-            // When no serverClientId / OAuth client is provisioned or device has no Google credential:
-            return@withContext SignInResult.Error(
-                "Geen gekoppeld Google-account of OAuth Web Client ID gevonden op dit apparaat. Vul uw e-mailadres in via 'Met ander Google-account aanmelden'."
-            )
-        } catch (e: GetCredentialCancellationException) {
-            Log.d("GoogleAuthUiClient", "User cancelled Google Sign-In prompt")
-            SignInResult.Cancelled
-        } catch (e: NoCredentialException) {
-            Log.w("GoogleAuthUiClient", "No Google credentials available on device", e)
-            SignInResult.Error("Geen Google-account gevonden op dit apparaat. Meld u handmatig aan of voeg een account toe in de apparaatinstellingen.")
-        } catch (e: GetCredentialException) {
-            Log.e("GoogleAuthUiClient", "CredentialManager exception during sign-in", e)
-            SignInResult.Error(e.localizedMessage ?: "Aanmelden met Google mislukt")
+        val webClientId = try {
+            activity.getString(R.string.default_web_client_id)
         } catch (e: Exception) {
-            Log.e("GoogleAuthUiClient", "Unexpected error during sign-in", e)
-            SignInResult.Error(e.localizedMessage ?: "Onbekende fout bij aanmelden")
+            Log.e(TAG, "default_web_client_id missing from resources", e)
+            return GoogleSignInResult.Error("Google Sign-In configuration missing.")
+        }
+
+        if (webClientId.isBlank()) {
+            return GoogleSignInResult.Error("Google Sign-In client ID is empty.")
+        }
+
+        return try {
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = webClientId)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+
+            val response = credentialManager.getCredential(
+                context = activity,
+                request = request
+            )
+            val credential = response.credential
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val googleIdCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                val firebaseCred = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
+                val authResult = auth.signInWithCredential(firebaseCred).await()
+                val user = authResult.user
+                    ?: return GoogleSignInResult.Error("Firebase user missing after sign-in.")
+                GoogleSignInResult.Success(user)
+            } else {
+                GoogleSignInResult.Error("Unexpected credential type received.")
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            GoogleSignInResult.Cancelled
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credentials found on device: ${e.message}", e)
+            GoogleSignInResult.Error(e.localizedMessage ?: "No Google account available on this device.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Google Sign-In failed", e)
+            GoogleSignInResult.Error(e.localizedMessage ?: "Google Sign-In failed.")
         }
     }
 
     /**
-     * Signs out the user and clears any cached credentials.
+     * Silent auto sign-in on app startup using GetGoogleIdOption (1 option per GetCredentialRequest).
      */
-    suspend fun signOut(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            credentialManager.clearCredentialState(
-                androidx.credentials.ClearCredentialStateRequest()
-            )
-            // Also sign out of GoogleSignInClient if active
-            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
-            val client = GoogleSignIn.getClient(context, gso)
-            client.signOut()
-            true
-        } catch (e: Exception) {
-            Log.e("GoogleAuthUiClient", "Error during sign out", e)
-            false
+    suspend fun attemptAutoSignIn(activityContext: Context): GoogleSignInResult? {
+        auth.currentUser?.let { return GoogleSignInResult.Success(it) }
+        val activity = activityContext.findActivity() ?: return null
+
+        val webClientId = try {
+            activity.getString(R.string.default_web_client_id)
+        } catch (_: Exception) {
+            return null
         }
+        if (webClientId.isBlank()) return null
+
+        return try {
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(webClientId)
+                .setAutoSelectEnabled(true)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+
+            val response = credentialManager.getCredential(
+                context = activity,
+                request = request
+            )
+            val credential = response.credential
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val googleIdCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                val firebaseCred = GoogleAuthProvider.getCredential(googleIdCredential.idToken, null)
+                val authResult = auth.signInWithCredential(firebaseCred).await()
+                authResult.user?.let { GoogleSignInResult.Success(it) }
+            } else {
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun signOut() {
+        withContext(NonCancellable) {
+            try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+            } finally {
+                auth.signOut()
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "Auth"
     }
 }

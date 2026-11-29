@@ -2,20 +2,60 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.ArchivalUser
+import com.example.data.model.EventItem
+import com.example.data.model.HeritageOrganization
+import com.example.data.model.NewsItem
+import com.example.data.model.ReportedTopic
+import com.example.data.model.VacancyItem
 import com.example.ui.ArchiefHubApp
+import com.example.ui.admin.AdminDashboardDialog
 import com.example.ui.agenda.AgendaScreen
+import com.example.ui.agenda.EventProgramModal
+import com.example.ui.community.CommunityScreen
+import com.example.ui.components.ArchiefBottomBar
+import com.example.ui.components.ArchiefLinkErrorDialog
+import com.example.ui.components.ArchiefPillTabRow
+import com.example.ui.components.ArchiefTopBar
+import com.example.ui.detail.NewsDetailDialog
+import com.example.ui.discovery.DiscoveryScreen
+import com.example.ui.heritage.HeritageDirectoryModal
+import com.example.ui.navigation.NavDestination
 import com.example.ui.profile.ProfileScreen
 import com.example.ui.theme.ArchiefHubTheme
+import com.example.ui.vacancies.VacancyDetailModal
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.util.AppStrings
+import com.example.util.link.LinkErrorState
+import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +69,14 @@ class ExampleRobolectricTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    @Before
+    fun ensureFirebaseInitialized() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+    }
+
     @Test
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -37,7 +85,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun launchSpotlightIsShownSkippableAndHomePartnerDismissible() {
+    fun launchAdIsRemovedAndHomePartnerCardDismissible() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = ArchiefViewModel(app)
 
@@ -48,13 +96,9 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // Launch spotlight should appear initially with skip button
-        composeTestRule.onNodeWithTag("gelders_archief_launch_ad").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("btn_skip_ad_splash").performClick()
-        composeTestRule.waitForIdle()
-
-        // Spotlight dismissed, Home screen and Gelders Archief partner card visible
+        // Full-screen blocking launch ad must no longer exist; Home appears immediately
         composeTestRule.onNodeWithTag("gelders_archief_launch_ad").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_skip_ad_splash").assertDoesNotExist()
         composeTestRule.onNodeWithTag("home_search_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_gelders_archief_ad_card").assertIsDisplayed()
 
@@ -64,6 +108,64 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("btn_dismiss_home_partner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_gelders_archief_ad_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun languageSwitchUpdatesVisibleStrings() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel(app)
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                ArchiefHubApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        viewModel.setLanguage("en")
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText("Discover").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Discover").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Community").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Profile").assertIsDisplayed()
+    }
+
+    @Test
+    fun profileHidesPrelaunchChecklistAndAdminPanelWhenSignedOut() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel(app)
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                ProfileScreen(
+                    viewModel = viewModel,
+                    onOpenCountryPicker = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Pre-launch checklist").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_open_admin_dashboard").assertDoesNotExist()
+    }
+
+    @Test
+    fun communityDisplaysGoogleSignInGateWhenSignedOut() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel(app)
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                CommunityScreen(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("community_google_signin_gate").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_community_google_signin").assertIsDisplayed()
     }
 
     @Test
@@ -78,17 +180,14 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // Weekly mode active initially: weekly ribbon shown, month grid absent
         composeTestRule.onNodeWithTag("agenda_week_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("agenda_month_grid").assertDoesNotExist()
 
-        // Toggle to Monthly mode: month grid shown, weekly ribbon completely removed
         composeTestRule.onNodeWithTag("btn_toggle_calendar_expand").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("agenda_month_grid").assertIsDisplayed()
         composeTestRule.onNodeWithTag("agenda_week_row").assertDoesNotExist()
 
-        // Toggle back to Weekly mode
         composeTestRule.onNodeWithTag("btn_toggle_calendar_expand").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("agenda_week_row").assertIsDisplayed()
@@ -121,5 +220,365 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("bug_report_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun aiAssistantStructuredSummaryJsonParsingWorksWithAndroidJson() {
+        val assistantRepo = com.example.data.repository.AiAssistantRepository()
+        val jsonPayload = """
+            {
+              "executiveSummary": "Het Nationaal Archief publiceert open data conform OAIS-normen.",
+              "keyTakeaways": [
+                "Gebruik blijvende identifiers",
+                "Volg MDTO-metadatastandaard"
+              ],
+              "archivalStandard": "OAIS / ISO 14721 & MDTO",
+              "practicalAdvice": "Valideer SIP-pakketten voor e-depot opname."
+            }
+        """.trimIndent()
+
+        val summary = assistantRepo.parseArticleSummaryJson(jsonPayload)
+        org.junit.Assert.assertTrue(summary.executiveSummary.contains("Nationaal Archief"))
+        assertEquals(2, summary.keyTakeaways.size)
+        assertEquals("OAIS / ISO 14721 & MDTO", summary.archivalStandard)
+        org.junit.Assert.assertTrue(summary.practicalAdvice.contains("SIP"))
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
+    fun discoveryPillTabsAndStackedFiltersDoNotClipOnCompactScreen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel(app)
+        viewModel.setLanguage("de")
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
+                ArchiefHubTheme {
+                    Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                        DiscoveryScreen(
+                            viewModel = viewModel,
+                            onOpenNewsDetail = {},
+                            onOpenDossierDetail = {}
+                        )
+                    }
+                }
+            }
+        }
+        val deStrings = AppStrings.get("de")
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText(deStrings.tabNews).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // Search bar is full-width and category filter is stacked cleanly below it
+        val searchBounds = composeTestRule.onNodeWithTag("discovery_search_input").getUnclippedBoundsInRoot()
+        val filterBounds = composeTestRule.onNodeWithTag("btn_news_category_filter").getUnclippedBoundsInRoot()
+        assertTrue("Search bar should span compact width", (searchBounds.right - searchBounds.left) >= 300.dp)
+        assertTrue("Filter chip must be stacked below search bar", filterBounds.top >= searchBounds.bottom)
+
+        // Scroll pill tab strip to last tab ("Stellenangebote") and verify full visibility & click
+        composeTestRule.onNodeWithTag("discovery_tab_row").performScrollToIndex(3)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("discovery_tab_3").assertIsDisplayed()
+        composeTestRule.onNodeWithText(deStrings.tabVacancies).assertIsDisplayed()
+        val tab3Bounds = composeTestRule.onNodeWithTag("discovery_tab_3").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Stellenangebote tab must fit cleanly inside 360dp viewport (bounds=$tab3Bounds)",
+            tab3Bounds.left >= 0.dp && tab3Bounds.right <= 360.dp && (tab3Bounds.right - tab3Bounds.left) > 28.dp
+        )
+        composeTestRule.onNodeWithTag("discovery_tab_3").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_vacancy_filter").assertIsDisplayed()
+
+        // Switch to Catalogs tab (index 2) and verify Heritage Guide button is visible underneath search
+        composeTestRule.onNodeWithTag("discovery_tab_row").performScrollToIndex(2)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("discovery_tab_2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("search_bar_heritage_guide_btn").assertIsDisplayed()
+        val guideBounds = composeTestRule.onNodeWithTag("search_bar_heritage_guide_btn").getUnclippedBoundsInRoot()
+        assertTrue("Heritage Guide button must be stacked below search", guideBounds.top >= searchBounds.bottom)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
+    fun communityPillChannelStripDisplaysAllChannelsAtLargeFontScale() {
+        val channels = listOf(
+            "algemeen" to "Algemeen",
+            "ai_ocr" to "AI & OCR/HTR",
+            "wetgeving" to "Wetgeving",
+            "metadata" to "Metadata & Linked Data"
+        )
+        var lastClickedId = ""
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
+                ArchiefHubTheme {
+                    var selectedIdx by remember { mutableIntStateOf(0) }
+                    Box(modifier = Modifier.width(360.dp)) {
+                        ArchiefPillTabRow(
+                            items = channels,
+                            selectedIndex = selectedIdx,
+                            labelFor = { it.second },
+                            tagFor = { _, ch -> "community_channel_${ch.first}" },
+                            onSelect = { idx, ch ->
+                                selectedIdx = idx
+                                lastClickedId = ch.first
+                            },
+                            rowTag = "community_channel_row"
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("community_channel_row").performScrollToIndex(3)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("community_channel_metadata").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("community_channel_metadata").performClick()
+        assertEquals("metadata", lastClickedId)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
+    fun wideModalsRenderFullBoundsAndClickableActionsOnCompactPhone() {
+        val sampleNews = NewsItem(
+            id = "n_test",
+            title = "Modernisering Archiefwet en duurzame digitale toegankelijkheid voor erfgoedinstellingen",
+            summary = "Korte samenvatting van het wetsvoorstel.",
+            fullSummary = "Uitgebreide toelichting op de nieuwe wettelijke eisen voor archiefdiensten.",
+            sourceName = "Nationaal Archief",
+            sourceUrl = "https://www.nationaalarchief.nl/",
+            publishedDate = "2026-10-20",
+            countryCode = "NL",
+            languageCode = "de",
+            category = "Wetgeving & Beleid",
+            rights = "CC BY 4.0",
+            verificationDate = "2026-10-21"
+        )
+        val sampleVacancy = VacancyItem(
+            id = "v_test",
+            title = "Senior Informatie- en E-Depot Architect",
+            organization = "Gelders Archief & Erfgoedpartners",
+            location = "Arnhem",
+            employmentType = "Vast",
+            hoursPerWeek = "36 uur",
+            salaryScale = "Schaal 11",
+            deadline = "2026-12-15",
+            summary = "Beheer en doorontwikkeling van het regionale e-depot.",
+            requirements = listOf("Ervaring met OAIS en MDTO-metadatastandaarden."),
+            benefits = listOf("Hybride werken en opleidingsbudget."),
+            applyUrl = "https://www.geldersarchief.nl/",
+            publishedDate = "2026-10-18",
+            isFeatured = true
+        )
+        val sampleOrgs = listOf(
+            HeritageOrganization(
+                id = "org_1",
+                name = "Nationaal Archief Den Haag",
+                abbreviation = "NA",
+                province = "Zuid-Holland",
+                city = "Den Haag",
+                category = "Rijksarchief",
+                websiteUrl = "https://www.nationaalarchief.nl/",
+                catalogUrl = "https://www.nationaalarchief.nl/onderzoeken",
+                apiPidSupport = "OAI-PMH, IIIF",
+                description = "Centraal rijksarchief van Nederland.",
+                visitorAddress = "Prins Willem-Alexanderhof 20"
+            )
+        )
+        val sampleEvent = EventItem(
+            id = "e_test",
+            title = "Symposium Digitale Duurzaamheid en Open Linked Data",
+            organizer = "KVAN / Nationaal Archief",
+            startTimestamp = 1793000000000L,
+            endTimestamp = 1793010000000L,
+            dateDisplay = "26 okt 2026",
+            timeDisplay = "09:30 - 16:30",
+            locationOrOnline = "Den Haag & Livestream",
+            isOnline = false,
+            language = "nl",
+            price = "Gratis",
+            registrationDeadline = "2026-10-24",
+            sourceUrl = "https://www.nationaalarchief.nl/",
+            lastVerifiedDate = "2026-10-20",
+            category = "Congres",
+            programSchedule = listOf("09:30 Opening & Keynote")
+        )
+        val sampleReports = listOf(
+            ReportedTopic(
+                topicId = "t1",
+                topicTitle = "Testonderwerp moderatie",
+                authorName = "Test Auteur",
+                reportReason = "Controle verzoek",
+                reportedTimestamp = "Vandaag",
+                status = "PENDING"
+            )
+        )
+        val sampleUsers = listOf(
+            ArchivalUser(
+                id = "u1",
+                name = "Jan de Vries",
+                title = "Archivaris",
+                institution = "Gelders Archief",
+                email = "jan@example.nl",
+                role = "Archivaris"
+            )
+        )
+
+        var step by mutableIntStateOf(0)
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
+                ArchiefHubTheme {
+                    Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                        when (step) {
+                            0 -> NewsDetailDialog(
+                                newsItem = sampleNews,
+                                isSaved = false,
+                                languageCode = "de",
+                                onToggleSave = {},
+                                onDismiss = {}
+                            )
+                            1 -> VacancyDetailModal(
+                                vacancy = sampleVacancy,
+                                isSaved = false,
+                                languageCode = "de",
+                                onToggleSave = {},
+                                onDismiss = {}
+                            )
+                            2 -> HeritageDirectoryModal(
+                                organizations = sampleOrgs,
+                                selectedProvince = "ALL",
+                                languageCode = "de",
+                                onProvinceSelect = {},
+                                onDismiss = {}
+                            )
+                            3 -> AdminDashboardDialog(
+                                reportedTopics = sampleReports,
+                                archivalUsers = sampleUsers,
+                                languageCode = "de",
+                                onResolveReport = { _, _ -> },
+                                onDismiss = {}
+                            )
+                            4 -> EventProgramModal(
+                                event = sampleEvent,
+                                languageCode = "de",
+                                onClose = {},
+                                onAddToCalendar = {},
+                                onShare = {},
+                                onOpenSource = {}
+                            )
+                            5 -> ArchiefLinkErrorDialog(
+                                errorState = LinkErrorState(
+                                    originalUrl = "https://www.nationaalarchief.nl/onderzoeken/zeer-lange-url-voor-test",
+                                    fallbackUrl = "https://www.nationaalarchief.nl/",
+                                    domainName = "Nationaal Archief",
+                                    statusCode = 404,
+                                    errorDescription = "Not Found"
+                                ),
+                                languageCode = "de",
+                                onDismiss = {},
+                                onOpenFallback = {},
+                                onForceOpen = {},
+                                onReportBroken = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 0: NewsDetailDialog
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_detail_open_source").assertIsDisplayed()
+
+        // Step 1: VacancyDetailModal
+        step = 1
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_apply_vacancy").assertIsDisplayed()
+
+        // Step 2: HeritageDirectoryModal
+        step = 2
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("heritage_directory_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("heritage_search_field").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("heritage_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("heritage_modal_close_button").assertIsDisplayed()
+
+        // Step 3: AdminDashboardDialog
+        step = 3
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("admin_dashboard_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("admin_metric_meldingen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("admin_metric_gebruikers").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reported_topics_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("admin_dialog_close").assertIsDisplayed()
+
+        // Step 4: EventProgramModal
+        step = 4
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_share_event_e_test").assertIsDisplayed()
+
+        // Step 5: ArchiefLinkErrorDialog
+        step = 5
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_link_fallback_main").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_link_force_open").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_link_copy").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_link_report").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
+    fun topAndBottomBarsRenderWithoutClippingInLongLanguages() {
+        var langCode by mutableStateOf("de")
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.3f)) {
+                ArchiefHubTheme {
+                    Box(modifier = Modifier.width(360.dp)) {
+                        androidx.compose.foundation.layout.Column {
+                            ArchiefTopBar(
+                                currentDestination = NavDestination.DISCOVER,
+                                countryCode = "NL",
+                                languageCode = langCode,
+                                isDarkMode = false,
+                                onOpenCountryPicker = {},
+                                onSelectLanguage = {},
+                                onToggleTheme = {},
+                                onOpenAssistant = {}
+                            )
+                            ArchiefBottomBar(
+                                currentDestination = NavDestination.DISCOVER,
+                                onNavigate = {},
+                                languageCode = langCode
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val deStrings = AppStrings.get("de")
+        composeTestRule.onNodeWithText(deStrings.navHome).assertIsDisplayed()
+        composeTestRule.onNodeWithText(deStrings.navDiscover).assertIsDisplayed()
+        composeTestRule.onNodeWithText(deStrings.navAgenda).assertIsDisplayed()
+        composeTestRule.onNodeWithText(deStrings.navCommunity).assertIsDisplayed()
+        composeTestRule.onNodeWithText(deStrings.navProfile).assertIsDisplayed()
+
+        langCode = "es"
+        composeTestRule.waitForIdle()
+        val esStrings = AppStrings.get("es")
+        composeTestRule.onNodeWithText(esStrings.navHome).assertIsDisplayed()
+        composeTestRule.onNodeWithText(esStrings.navDiscover).assertIsDisplayed()
+        composeTestRule.onNodeWithText(esStrings.navAgenda).assertIsDisplayed()
+        composeTestRule.onNodeWithText(esStrings.navCommunity).assertIsDisplayed()
+        composeTestRule.onNodeWithText(esStrings.navProfile).assertIsDisplayed()
     }
 }

@@ -1,9 +1,7 @@
 package com.example.ui.heritage
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,15 +23,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,7 +46,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,22 +56,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import com.example.data.model.HeritageOrganization
+import com.example.ui.components.ArchiefWideDialog
 import com.example.ui.components.adaptiveScroll
-import com.example.ui.components.mouseDragScroll
 import com.example.ui.components.searchKeyboardNavigation
-import com.example.ui.theme.HeritageGoldDark
+import com.example.util.AppStrings
+import com.example.util.link.LinkSecurityManager
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,17 +77,20 @@ import kotlinx.coroutines.launch
 fun HeritageDirectoryModal(
     organizations: List<HeritageOrganization>,
     selectedProvince: String,
+    languageCode: String = "nl",
     onProvinceSelect: (String) -> Unit,
+    onOpenUrl: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = AppStrings.get(languageCode)
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     var searchOrgQuery by remember { mutableStateOf("") }
 
     val provinces = listOf(
-        "Alle",
+        "ALL",
         "Landelijk",
         "Utrecht",
         "Noord-Holland",
@@ -104,33 +103,30 @@ fun HeritageDirectoryModal(
     )
 
     val filteredList = organizations.filter { org ->
-        val matchesProvince = selectedProvince == "Alle" || org.province == selectedProvince
+        val isAll = selectedProvince == "ALL" || selectedProvince == "Alle"
+        val matchesProvince = isAll || org.province == selectedProvince
         val matchesSearch = searchOrgQuery.isBlank() ||
-                org.name.contains(searchOrgQuery, ignoreCase = true) ||
-                org.abbreviation.contains(searchOrgQuery, ignoreCase = true) ||
-                org.city.contains(searchOrgQuery, ignoreCase = true) ||
-                org.description.contains(searchOrgQuery, ignoreCase = true)
+            org.name.contains(searchOrgQuery, ignoreCase = true) ||
+            org.abbreviation.contains(searchOrgQuery, ignoreCase = true) ||
+            org.city.contains(searchOrgQuery, ignoreCase = true) ||
+            org.description.contains(searchOrgQuery, ignoreCase = true)
         matchesProvince && matchesSearch
     }
 
-    AlertDialog(
+    ArchiefWideDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("heritage_modal_close_button")
-            ) {
-                Text("Sluiten")
-            }
-        },
-        title = {
+        maxWidth = 640.dp,
+        modifier = Modifier.testTag("heritage_directory_dialog"),
+        header = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -146,9 +142,9 @@ fun HeritageDirectoryModal(
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Erfgoedgids & RHC's",
+                            text = strings.heritageTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Serif
@@ -156,37 +152,47 @@ fun HeritageDirectoryModal(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Gids van Nederlandse archiefinstellingen & RHC's",
+                            text = strings.heritageSubtitle,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Sluiten")
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
                 }
             }
         },
-        text = {
-            Column(
+        actions = {
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("heritage_modal_close_button")
             ) {
-                // Search bar for organizations
+                Text(strings.close)
+            }
+        }
+    ) {
                 OutlinedTextField(
                     value = searchOrgQuery,
                     onValueChange = { searchOrgQuery = it },
                     placeholder = {
-                        Text("Zoek RHC, gemeentearchief of plaatsnaam…", style = MaterialTheme.typography.bodySmall)
+                        Text(strings.searchHintDiscover, style = MaterialTheme.typography.bodySmall)
                     },
                     leadingIcon = {
-                        Icon(imageVector = Icons.Default.Search, contentDescription = "Zoeken")
+                        Icon(imageVector = Icons.Default.Search, contentDescription = strings.searchCatalog)
                     },
                     trailingIcon = {
                         if (searchOrgQuery.isNotEmpty()) {
                             IconButton(onClick = { searchOrgQuery = "" }) {
-                                Icon(imageVector = Icons.Default.Clear, contentDescription = "Wissen")
+                                Icon(imageVector = Icons.Default.Clear, contentDescription = strings.clearAll)
                             }
                         }
                     },
@@ -204,24 +210,23 @@ fun HeritageDirectoryModal(
                         .searchKeyboardNavigation(
                             focusManager = focusManager,
                             onDown = {
-                                coroutineScope.launch {
-                                    listState.scrollBy(220f)
-                                }
+                                coroutineScope.launch { listState.scrollBy(220f) }
                             }
                         )
                         .testTag("heritage_search_field")
                 )
 
-                // Province Filter Chips
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
                     items(provinces) { prov ->
+                        val isSelected = selectedProvince == prov || (prov == "ALL" && selectedProvince == "Alle")
+                        val chipLabel = if (prov == "ALL") strings.provinceAll else prov
                         FilterChip(
-                            selected = selectedProvince == prov,
+                            selected = isSelected,
                             onClick = { onProvinceSelect(prov) },
-                            label = { Text(prov, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.primary
@@ -233,7 +238,6 @@ fun HeritageDirectoryModal(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
-                // Organizations List
                 if (filteredList.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -242,7 +246,7 @@ fun HeritageDirectoryModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Geen erfgoedinstellingen gevonden voor dit filter.",
+                            text = strings.emptyResults,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -254,35 +258,39 @@ fun HeritageDirectoryModal(
                         contentPadding = PaddingValues(top = 10.dp, bottom = 12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
+                            .weight(1f, fill = false)
+                            .heightIn(max = 420.dp)
                             .adaptiveScroll(listState, coroutineScope)
                             .testTag("heritage_list")
                     ) {
                         items(filteredList, key = { it.id }) { org ->
                             HeritageOrgCard(
                                 org = org,
+                                languageCode = languageCode,
                                 onOpenUrl = { url ->
-                                    com.example.util.link.LinkSecurityManager.openSecureCustomTab(context, url)
+                                    if (onOpenUrl != null) {
+                                        onOpenUrl(url)
+                                    } else {
+                                        LinkSecurityManager.openSecureCustomTab(context, url)
+                                    }
                                 }
                             )
                         }
                     }
                 }
-            }
-        },
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.testTag("heritage_directory_dialog")
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeritageOrgCard(
     org: HeritageOrganization,
+    languageCode: String = "nl",
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = AppStrings.get(languageCode)
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -293,11 +301,10 @@ fun HeritageOrgCard(
             .testTag("heritage_org_card_${org.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            // Header: Category badge & abbreviation
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
@@ -322,7 +329,6 @@ fun HeritageOrgCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Org Name
             Text(
                 text = org.name,
                 style = MaterialTheme.typography.titleSmall.copy(
@@ -334,25 +340,26 @@ fun HeritageOrgCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Location
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 Icon(
                     imageVector = Icons.Default.LocationOn,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "${org.city} (${org.province}) • ${org.visitorAddress}",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Description
             Text(
                 text = org.description,
                 style = MaterialTheme.typography.bodySmall,
@@ -363,19 +370,18 @@ fun HeritageOrgCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Protocols & standards tags
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val protocols = org.apiPidSupport.split(",").map { it.trim() }
+                val protocols = org.apiPidSupport.split(",").map { it.trim() }.filter { it.isNotBlank() }
                 protocols.forEach { protocol ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = "⚡ $protocol",
+                            text = protocol,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -386,31 +392,29 @@ fun HeritageOrgCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Links buttons
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = { onOpenUrl(org.catalogUrl) },
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Catalogus / Archieven", style = MaterialTheme.typography.labelSmall)
+                    Text(strings.searchCatalog, style = MaterialTheme.typography.labelSmall)
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
                 Button(
                     onClick = { onOpenUrl(org.websiteUrl) },
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Website", style = MaterialTheme.typography.labelSmall)
+                    Text(strings.visitWebsite, style = MaterialTheme.typography.labelSmall)
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
                 }

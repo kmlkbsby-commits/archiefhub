@@ -9,15 +9,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
@@ -45,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AppLanguage
+import com.example.data.model.Country
 import com.example.ui.navigation.NavDestination
 import com.example.ui.theme.HeritageGold
+import com.example.util.AppStrings
 
 @Composable
 fun ArchiefTopBar(
@@ -62,23 +62,30 @@ fun ArchiefTopBar(
     title: String? = null
 ) {
     var languageMenuExpanded by remember { mutableStateOf(false) }
+    val strings = AppStrings.get(languageCode)
+    val flag = Country.ALL.find { it.code.equals(countryCode, ignoreCase = true) }?.flag ?: "🌍"
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: Brand / Title / Back Navigation
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
                 ) {
                     if (onBack != null) {
                         IconButton(
@@ -89,7 +96,7 @@ fun ArchiefTopBar(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Terug",
+                                contentDescription = strings.navHome,
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -97,31 +104,33 @@ fun ArchiefTopBar(
                     } else {
                         Image(
                             painter = painterResource(id = R.drawable.img_archiefhub_emblem),
-                            contentDescription = "ArchiefHub Logo",
+                            contentDescription = "ArchiefHub",
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                     }
 
-                    Text(
+                    AdaptiveText(
                         text = title ?: "ArchiefHub",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp
+                            fontSize = 21.sp,
+                            lineHeight = 25.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        minFontSize = 15.sp,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
 
-                // Right: Action Icons (Theme toggle, Language selector, Country, Assistant)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Theme Toggle Icon
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier
@@ -130,13 +139,12 @@ fun ArchiefTopBar(
                     ) {
                         Icon(
                             imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = if (isDarkMode) "Licht thema" else "Donker thema",
+                            contentDescription = if (isDarkMode) strings.themeLight else strings.themeDark,
                             tint = if (isDarkMode) HeritageGold else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    // Language Selector Icon & Dropdown Menu
                     Box {
                         IconButton(
                             onClick = { languageMenuExpanded = true },
@@ -144,14 +152,12 @@ fun ArchiefTopBar(
                                 .size(48.dp)
                                 .testTag("top_bar_language_button")
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Language,
-                                    contentDescription = "Taal kiezen",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = strings.settingLanguage,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         DropdownMenu(
@@ -179,7 +185,6 @@ fun ArchiefTopBar(
                         }
                     }
 
-                    // Country Pill Selector
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -190,7 +195,7 @@ fun ArchiefTopBar(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = if (countryCode == "NL") "🇳🇱 NL" else "🌍 $countryCode",
+                                text = "$flag ${countryCode.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -200,7 +205,6 @@ fun ArchiefTopBar(
                 }
             }
 
-            // Subtle 1dp Warm Grey Divider
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                 thickness = 1.dp

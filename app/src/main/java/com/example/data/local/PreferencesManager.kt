@@ -15,10 +15,11 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "ar
 
 class PreferencesManager(private val context: Context) {
 
-    private object Keys {
+    object Keys {
         val COUNTRY = stringPreferencesKey("selected_country")
+        val LOCATION = stringPreferencesKey("selected_location")
         val LANGUAGE = stringPreferencesKey("selected_language")
-        val THEME_MODE = stringPreferencesKey("theme_mode") // SYSTEM, LIGHT, DARK
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val QUIET_HOURS = booleanPreferencesKey("quiet_hours")
         val RULES_ACCEPTED = booleanPreferencesKey("rules_accepted")
         val GOOGLE_SIGNED_IN = booleanPreferencesKey("google_signed_in")
@@ -33,15 +34,19 @@ class PreferencesManager(private val context: Context) {
             "DARK" -> true
             else -> null
         }
+        val country = (prefs[Keys.COUNTRY] ?: prefs[Keys.LOCATION] ?: "NL").uppercase()
+        val lang = (prefs[Keys.LANGUAGE] ?: "nl").lowercase()
         UserPreferences(
-            selectedCountryCode = prefs[Keys.COUNTRY] ?: "NL",
-            selectedLanguageCode = prefs[Keys.LANGUAGE] ?: "nl",
+            selectedCountryCode = country,
+            selectedLanguageCode = lang,
             isDarkMode = isDark,
             quietHoursEnabled = prefs[Keys.QUIET_HOURS] ?: true,
             communityRulesAccepted = prefs[Keys.RULES_ACCEPTED] ?: false,
             isGoogleSignedIn = prefs[Keys.GOOGLE_SIGNED_IN] ?: false,
             userEmail = prefs[Keys.USER_EMAIL],
-            userName = prefs[Keys.USER_NAME]
+            userName = prefs[Keys.USER_NAME],
+            location = country.lowercase(),
+            language = lang
         )
     }
 
@@ -50,7 +55,7 @@ class PreferencesManager(private val context: Context) {
         val codeLower = countryCode.lowercase()
         context.dataStore.edit {
             it[Keys.COUNTRY] = codeUpper
-            it[stringPreferencesKey("selected_location")] = codeLower
+            it[Keys.LOCATION] = codeLower
         }
     }
 
@@ -58,11 +63,10 @@ class PreferencesManager(private val context: Context) {
         val lang = languageCode.lowercase()
         context.dataStore.edit {
             it[Keys.LANGUAGE] = lang
-            it[stringPreferencesKey("selected_language")] = lang
         }
     }
 
-    suspend fun setThemeMode(mode: String) { // "SYSTEM", "LIGHT", "DARK"
+    suspend fun setThemeMode(mode: String) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode }
     }
 
