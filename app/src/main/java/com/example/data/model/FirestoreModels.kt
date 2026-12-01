@@ -6,9 +6,15 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val FIRESTORE_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT).withZone(ZoneId.systemDefault())
+private val FIRESTORE_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd-MM HH:mm", Locale.ROOT).withZone(ZoneId.systemDefault())
 
 @Keep
 @IgnoreExtraProperties
@@ -25,8 +31,7 @@ data class FirestoreUser(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toArchivalUser(): ArchivalUser {
-        val formatter = SimpleDateFormat("dd-MM-yyyy", Locale.ROOT)
-        val joined = createdAt?.toDate()?.let { formatter.format(it) } ?: "2026"
+        val joined = createdAt?.toDate()?.toInstant()?.let { FIRESTORE_DATE_FORMATTER.format(it) } ?: "2026"
         return ArchivalUser(
             id = userId.ifBlank { id },
             name = displayName.ifBlank { email.substringBefore("@").ifBlank { "Member" } },
@@ -155,8 +160,8 @@ data class FirestoreReport(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun toReportedTopic(): ReportedTopic {
-        val formatted = createdAt?.toDate()?.let {
-            SimpleDateFormat("dd-MM HH:mm", Locale.ROOT).format(it)
+        val formatted = createdAt?.toDate()?.toInstant()?.let {
+            FIRESTORE_TIMESTAMP_FORMATTER.format(it)
         } ?: ""
         return ReportedTopic(
             topicId = id.ifBlank { targetId },
@@ -194,6 +199,6 @@ fun normalizeLocalItemType(rawType: String): String {
 }
 
 private fun formatFirestoreTimestamp(timestamp: Timestamp?): String {
-    val date = timestamp?.toDate() ?: Date()
-    return SimpleDateFormat("dd-MM HH:mm", Locale.ROOT).format(date)
+    val instant = timestamp?.toDate()?.toInstant() ?: Instant.now()
+    return FIRESTORE_TIMESTAMP_FORMATTER.format(instant)
 }

@@ -258,7 +258,7 @@ abstract class ArchiefDatabase : RoomDatabase() {
                     context.applicationContext,
                     ArchiefDatabase::class.java,
                     "archiefhub_database"
-                ).fallbackToDestructiveMigration().build()
+                ).fallbackToDestructiveMigration(dropAllTables = true).build()
                 INSTANCE = instance
                 instance
             }

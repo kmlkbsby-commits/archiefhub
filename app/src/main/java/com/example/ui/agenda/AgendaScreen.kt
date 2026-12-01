@@ -2,6 +2,7 @@ package com.example.ui.agenda
 
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -49,7 +51,6 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -130,7 +131,7 @@ fun AgendaScreen(
     val context = LocalContext.current
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
-    val savedIds = savedItems.map { it.id }.toSet()
+    val savedIds = remember(savedItems) { savedItems.map { it.id }.toSet() }
     val statusNotice by viewModel.statusNotice.collectAsStateWithLifecycle()
 
     val lang = preferences.selectedLanguageCode
@@ -161,76 +162,106 @@ fun AgendaScreen(
     var searchEventQuery by remember { mutableStateOf("") }
     var viewingEventDetails by remember { mutableStateOf<EventItem?>(null) }
 
-    val filterOptions = listOf("ALL", "Bijeenkomst", "Congres", "Seminar", "Webinar", "Cursus")
+    BackHandler(enabled = calendarViewMode == CalendarViewMode.MONTHLY && viewingEventDetails == null) {
+        calendarViewMode = CalendarViewMode.WEEKLY
+    }
+
+    val filterOptions = remember { listOf("ALL", "Bijeenkomst", "Congres", "Seminar", "Webinar", "Cursus") }
 
     val allEvents = viewModel.repository.events
-    val now = System.currentTimeMillis()
     val isCurrentMonth = currentYearMonth == YearMonth.from(today)
 
-    val rawFilteredEvents = allEvents.filter { event ->
-        val eventDate = event.toLocalDate()
-        val matchesTime = when (timeFilter) {
-            "UPCOMING" -> event.endTimestamp >= now
-            "PAST" -> event.endTimestamp < now
-            else -> true
-        }
-        val matchesCategory = selectedCategory == "ALL" || event.category.equals(selectedCategory, ignoreCase = true)
-        val matchesDate = if (selectedDate != null) {
-            eventDate == selectedDate
-        } else {
-            if (isCurrentMonth) {
-                (eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month) ||
-                    (eventDate >= today && eventDate <= today.plusDays(30))
-            } else {
-                eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month
-            }
-        }
-        val matchesSearch = searchEventQuery.isBlank() ||
-            event.title.contains(searchEventQuery, ignoreCase = true) ||
-            event.organizer.contains(searchEventQuery, ignoreCase = true) ||
-            event.speakers.contains(searchEventQuery, ignoreCase = true) ||
-            event.locationOrOnline.contains(searchEventQuery, ignoreCase = true)
-
-        matchesTime && matchesCategory && matchesDate && matchesSearch
+    val eventDatesSet = remember(allEvents) {
+        allEvents.mapTo(HashSet()) { it.toLocalDate() }
     }
 
-    val filteredEvents = rawFilteredEvents.sortedWith(
-        compareBy<EventItem> { event ->
-            val eDate = event.toLocalDate()
-            if (eDate >= today) 0 else 1
-        }.thenBy { event ->
-            event.startTimestamp
-        }
-    )
+    val filteredEvents = remember(
+        allEvents,
+        timeFilter,
+        selectedCategory,
+        selectedDate,
+        currentYearMonth,
+        today,
+        searchEventQuery
+    ) {
+        val now = System.currentTimeMillis()
+        allEvents.filter { event ->
+            val eventDate = event.toLocalDate()
+            val matchesTime = when (timeFilter) {
+                "UPCOMING" -> event.endTimestamp >= now
+                "PAST" -> event.endTimestamp < now
+                else -> true
+            }
+            val matchesCategory = selectedCategory == "ALL" || event.category.equals(selectedCategory, ignoreCase = true)
+            val matchesDate = if (selectedDate != null) {
+                eventDate == selectedDate
+            } else {
+                if (isCurrentMonth) {
+                    (eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month) ||
+                        (eventDate >= today && eventDate <= today.plusDays(30))
+                } else {
+                    eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month
+                }
+            }
+            val matchesSearch = searchEventQuery.isBlank() ||
+                event.title.contains(searchEventQuery, ignoreCase = true) ||
+                event.organizer.contains(searchEventQuery, ignoreCase = true) ||
+                event.speakers.contains(searchEventQuery, ignoreCase = true) ||
+                event.locationOrOnline.contains(searchEventQuery, ignoreCase = true)
 
-    val eventDaysInSelectedMonth = allEvents.mapNotNull { event ->
-        val eventDate = event.toLocalDate()
-        if (eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month) {
-            eventDate.dayOfMonth
-        } else null
-    }.toSet()
+            matchesTime && matchesCategory && matchesDate && matchesSearch
+        }.sortedWith(
+            compareBy<EventItem> { event ->
+                val eDate = event.toLocalDate()
+                if (eDate >= today) 0 else 1
+            }.thenBy { event ->
+                event.startTimestamp
+            }
+        )
+    }
+
+    val eventDaysInSelectedMonth = remember(allEvents, currentYearMonth) {
+        allEvents.mapNotNull { event ->
+            val eventDate = event.toLocalDate()
+            if (eventDate.year == currentYearMonth.year && eventDate.month == currentYearMonth.month) {
+                eventDate.dayOfMonth
+            } else null
+        }.toSet()
+    }
 
     val allSpecialDays = viewModel.repository.specialCalendarDays
-    val monthSpecialDays = allSpecialDays.filter { specialDay ->
-        specialDay.yearMonth.year == currentYearMonth.year && specialDay.yearMonth.month == currentYearMonth.month
+    val holidayDatesSet = remember(allSpecialDays) {
+        allSpecialDays
+            .filter { it.category == SpecialDayCategory.PUBLIC_HOLIDAY }
+            .mapTo(HashSet()) { it.toLocalDate() }
     }
 
-    val publicHolidayDaysInMonth = monthSpecialDays
-        .filter { it.category == SpecialDayCategory.PUBLIC_HOLIDAY }
-        .map { it.dayNumber }
-        .toSet()
+    val monthSpecialDays = remember(allSpecialDays, currentYearMonth) {
+        allSpecialDays.filter { specialDay ->
+            specialDay.yearMonth.year == currentYearMonth.year && specialDay.yearMonth.month == currentYearMonth.month
+        }
+    }
 
-    val filteredSpecialDays = monthSpecialDays.filter { specialDay ->
-        val matchesDay = if (selectedDate != null) {
-            specialDay.yearMonth.year == selectedDate!!.year &&
-                specialDay.yearMonth.month == selectedDate!!.month &&
-                specialDay.dayNumber == selectedDate!!.dayOfMonth
-        } else true
-        val matchesSearch = searchEventQuery.isBlank() ||
-            specialDay.title.contains(searchEventQuery, ignoreCase = true) ||
-            specialDay.description.contains(searchEventQuery, ignoreCase = true) ||
-            specialDay.officialAuthority.contains(searchEventQuery, ignoreCase = true)
-        matchesDay && matchesSearch
+    val publicHolidayDaysInMonth = remember(monthSpecialDays) {
+        monthSpecialDays
+            .filter { it.category == SpecialDayCategory.PUBLIC_HOLIDAY }
+            .map { it.dayNumber }
+            .toSet()
+    }
+
+    val filteredSpecialDays = remember(monthSpecialDays, selectedDate, searchEventQuery) {
+        monthSpecialDays.filter { specialDay ->
+            val matchesDay = if (selectedDate != null) {
+                specialDay.yearMonth.year == selectedDate!!.year &&
+                    specialDay.yearMonth.month == selectedDate!!.month &&
+                    specialDay.dayNumber == selectedDate!!.dayOfMonth
+            } else true
+            val matchesSearch = searchEventQuery.isBlank() ||
+                specialDay.title.contains(searchEventQuery, ignoreCase = true) ||
+                specialDay.description.contains(searchEventQuery, ignoreCase = true) ||
+                specialDay.officialAuthority.contains(searchEventQuery, ignoreCase = true)
+            matchesDay && matchesSearch
+        }
     }
 
     val listState = rememberLazyListState()
@@ -618,12 +649,8 @@ fun AgendaScreen(
                                 val dayNum = date.dayOfMonth
                                 val isToday = (date == today)
                                 val isSelected = (selectedDate == date)
-                                val hasEvent = allEvents.any { it.toLocalDate() == date }
-                                val isHoliday = allSpecialDays.any {
-                                    it.category == SpecialDayCategory.PUBLIC_HOLIDAY &&
-                                        it.yearMonth == YearMonth.from(date) &&
-                                        it.dayNumber == date.dayOfMonth
-                                }
+                                val hasEvent = eventDatesSet.contains(date)
+                                val isHoliday = holidayDatesSet.contains(date)
                                 val isDifferentMonth = date.month != currentYearMonth.month
                                 val weekdayLabel = if (isDifferentMonth) {
                                     "${LocalizedDateFormatter.getMonthAbbr(date.monthValue, lang)} $dayNum"
@@ -1028,7 +1055,7 @@ fun AgendaScreen(
             onClose = { viewingEventDetails = null },
             onAddToCalendar = { launchAddToCalendar(event) },
             onShare = {
-                ShareUtil.shareArchiveItem(
+                val shared = ShareUtil.shareArchiveItem(
                     context = context,
                     title = event.title,
                     sourceName = event.organizer,
@@ -1036,6 +1063,9 @@ fun AgendaScreen(
                     url = event.sourceUrl,
                     languageCode = lang
                 )
+                if (!shared) {
+                    viewModel.postNotice(strings.shareUnavailableNotice)
+                }
             },
             onOpenSource = { viewModel.openSecureLink(context, event.sourceUrl) }
         )
@@ -1372,7 +1402,7 @@ fun CalendarStyleEventCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.Default.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp)
                     )
@@ -1504,7 +1534,7 @@ fun EventProgramModal(
                 Text(strings.visitWebsite)
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
-                    imageVector = Icons.Default.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )
@@ -1714,7 +1744,7 @@ fun SpecialCalendarDayCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Default.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         tint = accentColor,
                         modifier = Modifier.size(12.dp)

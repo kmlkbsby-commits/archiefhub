@@ -434,13 +434,27 @@ fun CountryPickerDialog(
     currentCountryCode: String,
     languageCode: String = "nl",
     onSelectCountry: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    hasPreviouslyRequestedLocation: Boolean = false,
+    isDetectingLocation: Boolean = false,
+    statusNotice: String? = null,
+    onMarkLocationPermissionRequested: () -> Unit = {},
+    onDetectRegion: () -> Unit = {},
+    onSettingsLaunchFailed: () -> Unit = {}
 ) {
     val strings = AppStrings.get(languageCode)
     val scrollState = rememberScrollState()
     ArchiefWideDialog(
         onDismissRequest = onDismiss,
         maxWidth = 480.dp,
+        topBanner = {
+            ArchiefToastBanner(
+                message = statusNotice,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            )
+        },
         header = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -474,6 +488,19 @@ fun CountryPickerDialog(
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
         ) {
+            LocationPermissionActionCard(
+                languageCode = languageCode,
+                hasPreviouslyRequested = hasPreviouslyRequestedLocation,
+                isDetecting = isDetectingLocation,
+                onMarkPermissionRequested = onMarkLocationPermissionRequested,
+                onDetectRegion = onDetectRegion,
+                onSettingsLaunchFailed = onSettingsLaunchFailed
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            Spacer(modifier = Modifier.height(8.dp))
+
             Country.ALL.forEach { country ->
                 Row(
                     modifier = Modifier

@@ -129,6 +129,14 @@ data class DossierItem(
     val publishedEpochMillis: Long = System.currentTimeMillis()
 )
 
+private fun safeLocalDateFromEpoch(timestampMillis: Long): LocalDate {
+    return try {
+        Instant.ofEpochMilli(timestampMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    } catch (_: Exception) {
+        LocalDate.now()
+    }
+}
+
 data class EventItem(
     val id: String,
     val title: String,
@@ -146,21 +154,20 @@ data class EventItem(
     val sourceUrl: String,
     val lastVerifiedDate: String,
     val category: String, // Seminar, Congres, Cursus, Webinar, Bijeenkomst
-    val dayNumber: Int = Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).dayOfMonth,
+    val dayNumber: Int = safeLocalDateFromEpoch(startTimestamp).dayOfMonth,
     val monthDisplay: String = LocalizedDateFormatter.getMonthAbbr(
-        Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).monthValue,
+        safeLocalDateFromEpoch(startTimestamp).monthValue,
         "nl"
     ).uppercase(),
     val weekdayDisplay: String = LocalizedDateFormatter.getWeekdayAbbr(
-        Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).toLocalDate(),
+        safeLocalDateFromEpoch(startTimestamp),
         "nl"
     ),
     val speakers: String = "",
     val programSchedule: List<String> = emptyList(),
     val meetingFormat: String = "Fysiek"
 ) {
-    fun toLocalDate(): LocalDate =
-        Instant.ofEpochMilli(startTimestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+    fun toLocalDate(): LocalDate = safeLocalDateFromEpoch(startTimestamp)
 
     fun monthAbbr(languageCode: String): String =
         LocalizedDateFormatter.getMonthAbbr(toLocalDate().monthValue, languageCode).uppercase()
@@ -194,7 +201,8 @@ data class SpecialCalendarDay(
     val sourceUrl: String,
     val yearMonth: YearMonth = YearMonth.now()
 ) {
-    fun toLocalDate(): LocalDate = yearMonth.atDay(dayNumber)
+    fun toLocalDate(): LocalDate =
+        yearMonth.atDay(dayNumber.coerceIn(1, yearMonth.lengthOfMonth()))
 }
 
 data class ArchiveRecord(
@@ -262,7 +270,8 @@ data class UserPreferences(
     val userEmail: String? = null,
     val userName: String? = null,
     val location: String = selectedCountryCode,
-    val language: String = selectedLanguageCode
+    val language: String = selectedLanguageCode,
+    val hasRequestedLocationPermission: Boolean = false
 ) {
     constructor(location: String, language: String) : this(
         selectedCountryCode = location,
@@ -274,7 +283,8 @@ data class UserPreferences(
         userEmail = null,
         userName = null,
         location = location,
-        language = language
+        language = language,
+        hasRequestedLocationPermission = false
     )
 }
 

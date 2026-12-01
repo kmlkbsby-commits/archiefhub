@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,6 +40,7 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -59,19 +62,20 @@ class ArchiefRepository(
     private val recentlyViewedDao = database?.recentlyViewedDao()
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
         .build()
+
+    private val syncMutex = Mutex()
+    @Volatile
+    private var lastSuccessfulSyncEpochMs: Long = 0L
+    private val syncCooldownMs = 3 * 60 * 1000L
 
     private val _lastUpdatedTime = MutableStateFlow(
         LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
     )
     val lastUpdatedTime: StateFlow<String> = _lastUpdatedTime.asStateFlow()
-
-    private val _lastUpdatedDisplay = MutableStateFlow(
-        "Vandaag ${LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
-    )
-    val lastUpdatedDisplay: StateFlow<String> = _lastUpdatedDisplay.asStateFlow()
 
     private val _inMemoryRecentlyViewed = MutableStateFlow<List<RecentlyViewedEntity>>(emptyList())
 
@@ -290,6 +294,8 @@ class ArchiefRepository(
     @Volatile
     private var cachedEvents: List<EventItem> = emptyList()
 
+    private val eventsLock = Any()
+
     // Events Calendar (Seminars, Congressen, Cursussen, Webinars, Bijeenkomsten)
     // Cached per LocalDate to avoid allocating ZonedDateTime lists on every read
     val events: List<EventItem>
@@ -299,14 +305,21 @@ class ArchiefRepository(
             if (cachedEventsDate == today && existing.isNotEmpty()) {
                 return existing
             }
-            val built = buildCurrentEvents(today)
-            cachedEvents = built
-            cachedEventsDate = today
-            return built
+            return synchronized(eventsLock) {
+                val recheck = cachedEvents
+                if (cachedEventsDate == today && recheck.isNotEmpty()) {
+                    recheck
+                } else {
+                    val built = buildCurrentEvents(today)
+                    cachedEvents = built
+                    cachedEventsDate = today
+                    built
+                }
+            }
         }
 
     private fun buildCurrentEvents(today: LocalDate = LocalDate.now()): List<EventItem> {
-        val localeNl = Locale.forLanguageTag("nl")
+        val monthYearFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.forLanguageTag("nl-NL"))
 
         fun createEvent(
             id: String,
@@ -346,9 +359,9 @@ class ArchiefRepository(
                 isOnline = isOnline,
                 language = "Nederlands",
                 price = price,
-                registrationDeadline = "${targetDate.minusDays(1).dayOfMonth} ${targetDate.format(DateTimeFormatter.ofPattern("MMM yyyy", localeNl))}",
+                registrationDeadline = "${targetDate.minusDays(1).dayOfMonth} ${targetDate.format(monthYearFormatter)}",
                 sourceUrl = sourceUrl,
-                lastVerifiedDate = "${today.dayOfMonth} ${today.format(DateTimeFormatter.ofPattern("MMM yyyy", localeNl))}",
+                lastVerifiedDate = "${today.dayOfMonth} ${today.format(monthYearFormatter)}",
                 category = category,
                 dayNumber = targetDate.dayOfMonth,
                 monthDisplay = monthStr,
@@ -618,66 +631,67 @@ class ArchiefRepository(
         }
     }
 
-    fun fetchArchiveNewsState(location: String): Flow<com.example.data.model.ArchiveUiState> {
-        return fetchArchiveNews(location).map { items ->
-            com.example.data.model.ArchiveUiState.Success(news = items, location = location, language = "nl")
-        }
-    }
-
     /**
      * Synchronizes latest official Rijksoverheid RSS items when online and caches them in Room.
+     * Uses single-flight synchronization and a 3-minute cooldown unless [force] is true.
+     * Returns true when the sync succeeded (or cache is fresh), false when fetching failed.
      */
-    suspend fun syncLatestArchiveData(): Boolean = withContext(Dispatchers.IO) {
-        val fetched = fetchRijksoverheidRssItems("https://feeds.rijksoverheid.nl/nieuws.rss")
-        val timeStr = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        _lastUpdatedTime.value = timeStr
-        _lastUpdatedDisplay.value = "Vandaag $timeStr"
+    suspend fun syncLatestArchiveData(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            val nowMs = System.currentTimeMillis()
+            if (!force && lastSuccessfulSyncEpochMs > 0L && (nowMs - lastSuccessfulSyncEpochMs) < syncCooldownMs) {
+                return@withLock true
+            }
 
-        if (fetched.isNotEmpty()) {
-            val existingIds = _newsItems.value.map { it.id }.toSet()
-            val newUnique = fetched.filter { it.id !in existingIds }
-            if (newUnique.isNotEmpty()) {
-                _newsItems.value = (newUnique + _newsItems.value).distinctBy { it.id }
-                newsDao?.insertAll(
-                    newUnique.map { item ->
-                        NewsItemEntity(
-                            id = item.id,
-                            title = item.title,
-                            summary = item.summary,
-                            fullSummary = item.fullSummary,
-                            sourceName = item.sourceName,
-                            sourceUrl = item.sourceUrl,
-                            publishedDate = item.publishedDate,
-                            countryCode = item.countryCode,
-                            languageCode = item.languageCode,
-                            category = item.category,
-                            rights = item.rights,
-                            verificationDate = item.verificationDate,
-                            readTimeMinutes = item.readTimeMinutes,
-                            publishedEpochMillis = item.publishedEpochMillis
-                        )
-                    }
-                )
+            val fetched = fetchRijksoverheidRssItems("https://feeds.rijksoverheid.nl/nieuws.rss")
+                ?: return@withLock false
+
+            _lastUpdatedTime.value = LocalTime.now().format(TIME_HH_MM_FORMATTER)
+            lastSuccessfulSyncEpochMs = System.currentTimeMillis()
+
+            if (fetched.isNotEmpty()) {
+                val existingIds = _newsItems.value.map { it.id }.toSet()
+                val newUnique = fetched.filter { it.id !in existingIds }
+                if (newUnique.isNotEmpty()) {
+                    _newsItems.value = (newUnique + _newsItems.value).distinctBy { it.id }
+                    newsDao?.insertAll(
+                        newUnique.map { item ->
+                            NewsItemEntity(
+                                id = item.id,
+                                title = item.title,
+                                summary = item.summary,
+                                fullSummary = item.fullSummary,
+                                sourceName = item.sourceName,
+                                sourceUrl = item.sourceUrl,
+                                publishedDate = item.publishedDate,
+                                countryCode = item.countryCode,
+                                languageCode = item.languageCode,
+                                category = item.category,
+                                rights = item.rights,
+                                verificationDate = item.verificationDate,
+                                readTimeMinutes = item.readTimeMinutes,
+                                publishedEpochMillis = item.publishedEpochMillis
+                            )
+                        }
+                    )
+                }
             }
             true
-        } else {
-            false
         }
     }
 
-    private fun fetchRijksoverheidRssItems(feedUrl: String): List<NewsItem> {
+    private fun fetchRijksoverheidRssItems(feedUrl: String): List<NewsItem>? {
         return try {
             val request = Request.Builder()
                 .url(feedUrl)
                 .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Archives)")
                 .build()
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                response.close()
-                return emptyList()
+            val xml = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return null
+                }
+                response.body?.string().orEmpty()
             }
-            val xml = response.body?.string().orEmpty()
-            response.close()
             if (xml.isBlank()) return emptyList()
 
             val factory = XmlPullParserFactory.newInstance()
@@ -755,7 +769,7 @@ class ArchiefRepository(
             }
             results
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
@@ -1316,8 +1330,7 @@ class ArchiefRepository(
                     },
                     authorName = entity.details.ifBlank { "Gebruiker" },
                     reportReason = entity.reason,
-                    reportedTimestamp = java.text.SimpleDateFormat("dd-MM HH:mm", Locale("nl"))
-                        .format(java.util.Date(entity.reportedTimestamp)),
+                    reportedTimestamp = REPORT_TIME_FORMATTER.format(Instant.ofEpochMilli(entity.reportedTimestamp)),
                     status = displayStatus
                 )
             }
@@ -1369,6 +1382,13 @@ class ArchiefRepository(
 
     // Registered Archival Community Members for Beheerderspaneel (Zero dummy users policy)
     val archivalUsers: List<ArchivalUser> = emptyList()
+
+    companion object {
+        private val TIME_HH_MM_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val REPORT_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter
+            .ofPattern("dd-MM HH:mm", Locale.forLanguageTag("nl"))
+            .withZone(ZoneId.systemDefault())
+    }
 }
 
 /**
@@ -1410,7 +1430,6 @@ object DutchHolidays {
      */
     fun getOfficialHolidaysForYear(year: Int): List<SpecialCalendarDay> {
         val easter = calculateEasterSunday(year)
-        val localeNl = Locale("nl")
 
         fun createHoliday(
             id: String,

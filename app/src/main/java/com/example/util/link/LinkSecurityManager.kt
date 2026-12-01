@@ -9,9 +9,11 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -56,18 +58,27 @@ object LinkSecurityManager {
     // Primary brand color for Chrome Custom Tabs toolbar (#0F2027 Heritage Navy)
     private const val CUSTOM_TAB_TOOLBAR_COLOR = 0xFF0F2027.toInt()
 
-    // Lightweight OkHttpClient for fast pre-flight link validation (2.5s timeout)
+    // Lightweight OkHttpClient for fast pre-flight link validation (2s connect/read, 4.5s total call timeout)
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .connectTimeout(2000, TimeUnit.MILLISECONDS)
+            .readTimeout(2000, TimeUnit.MILLISECONDS)
+            .callTimeout(4500, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
     }
 
-    // In-memory cache for validated link health results (URL -> (Timestamp, Result))
-    private val healthCache = ConcurrentHashMap<String, Pair<Long, LinkHealthResult>>()
+    // Bounded LRU in-memory cache for validated link health results (URL -> (Timestamp, Result))
+    private const val MAX_CACHE_ENTRIES = 100
+    private val healthCache: MutableMap<String, Pair<Long, LinkHealthResult>> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, Pair<Long, LinkHealthResult>>(64, 0.75f, true) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<String, Pair<Long, LinkHealthResult>>?
+                ): Boolean = size > MAX_CACHE_ENTRIES
+            }
+        )
     private const val CACHE_EXPIRATION_MS = 5 * 60 * 1000L // 5 minutes
 
     // Known Archival Institutions & Trusted Domain Configurations
@@ -187,23 +198,40 @@ object LinkSecurityManager {
      * - Adds https:// if no scheme is specified
      */
     fun enforceHttps(rawUrl: String): String {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) return "https://www.nationaalarchief.nl/"
+        val sanitized = rawUrl
+            .replace("\r", "")
+            .replace("\n", "")
+            .replace("\t", "")
+            .trim()
+        if (sanitized.isEmpty() || sanitized.contains(' ')) {
+            return "https://www.nationaalarchief.nl/"
+        }
 
-        val lower = trimmed.lowercase()
+        val lower = sanitized.lowercase()
 
         // Block dangerous schemes
         if (lower.startsWith("javascript:") || lower.startsWith("file:") ||
-            lower.startsWith("content:") || lower.startsWith("data:")) {
+            lower.startsWith("content:") || lower.startsWith("data:") ||
+            lower.startsWith("intent:") || lower.startsWith("tel:") ||
+            lower.startsWith("mailto:")
+        ) {
             safeLogW(TAG, "Blocked unsafe URL scheme: $rawUrl")
             return "https://www.nationaalarchief.nl/"
         }
 
-        return when {
-            lower.startsWith("https://") -> trimmed
-            lower.startsWith("http://") -> "https://" + trimmed.substring(7)
-            lower.startsWith("//") -> "https:$trimmed"
-            else -> "https://$trimmed"
+        val upgraded = when {
+            lower.startsWith("https://") -> sanitized
+            lower.startsWith("http://") -> "https://" + sanitized.substring(7)
+            lower.startsWith("//") -> "https:$sanitized"
+            else -> "https://$sanitized"
+        }
+
+        val parsed = upgraded.toHttpUrlOrNull()
+        return if (parsed != null && parsed.host.contains('.')) {
+            upgraded
+        } else {
+            safeLogW(TAG, "Malformed archive URL rejected: $rawUrl")
+            "https://www.nationaalarchief.nl/"
         }
     }
 
@@ -233,15 +261,20 @@ object LinkSecurityManager {
         return Pair("https://www.nationaalarchief.nl/", "Nationaal Archief")
     }
 
+    fun getCachedHealthSize(): Int = synchronized(healthCache) { healthCache.size }
+
+    fun clearHealthCache() {
+        synchronized(healthCache) { healthCache.clear() }
+    }
+
     /**
      * Performs a fast pre-flight check to validate HTTP status and detect broken/404 links.
      */
     suspend fun validateLinkHealth(rawUrl: String): LinkHealthResult = withContext(Dispatchers.IO) {
         val secureUrl = dynamicUrlOverrides[rawUrl] ?: enforceHttps(rawUrl)
 
-        // Check recent cache
-        val cached = healthCache[secureUrl]
         val now = System.currentTimeMillis()
+        val cached = synchronized(healthCache) { healthCache[secureUrl] }
         if (cached != null && (now - cached.first) < CACHE_EXPIRATION_MS) {
             return@withContext cached.second
         }
@@ -249,37 +282,18 @@ object LinkSecurityManager {
         val (fallbackUrl, domainName) = getFallbackUrlFor(secureUrl)
 
         try {
-            // First attempt: lightweight HEAD request
-            val headRequest = Request.Builder()
-                .url(secureUrl)
-                .head()
-                .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Heritage Link Validator)")
-                .build()
-
-            val response = try {
-                httpClient.newCall(headRequest).execute()
-            } catch (e: Exception) {
-                // If HEAD fails, attempt lightweight partial GET
-                val getRequest = Request.Builder()
-                    .url(secureUrl)
-                    .get()
-                    .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Heritage Link Validator)")
-                    .header("Range", "bytes=0-1024")
-                    .build()
-                httpClient.newCall(getRequest).execute()
-            }
-
-            val code = response.code
-            response.close()
+            val code = executeHealthProbe(secureUrl)
 
             val result = when {
                 code in 200..399 -> LinkHealthResult.Healthy(secureUrl, code)
                 code == 404 || code == 410 -> LinkHealthResult.NotFound(secureUrl, fallbackUrl, domainName, code)
                 code in 500..599 -> LinkHealthResult.ServerError(secureUrl, fallbackUrl, domainName, code)
-                else -> LinkHealthResult.Healthy(secureUrl, code) // Treat other codes permissively
+                else -> LinkHealthResult.Healthy(secureUrl, code)
             }
 
-            healthCache[secureUrl] = Pair(now, result)
+            synchronized(healthCache) {
+                healthCache[secureUrl] = Pair(now, result)
+            }
             result
         } catch (e: Exception) {
             safeLogW(TAG, "Link health pre-check failed for: $secureUrl (${e.message})")
@@ -289,20 +303,49 @@ object LinkSecurityManager {
                 domainName = domainName,
                 reason = e.localizedMessage ?: "Verbindingsfout of server reageert niet"
             )
-            healthCache[secureUrl] = Pair(now, result)
+            synchronized(healthCache) {
+                healthCache[secureUrl] = Pair(now, result)
+            }
             result
+        }
+    }
+
+    private fun executeHealthProbe(secureUrl: String): Int {
+        val headRequest = Request.Builder()
+            .url(secureUrl)
+            .head()
+            .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Heritage Link Validator)")
+            .build()
+
+        return try {
+            httpClient.newCall(headRequest).execute().use { response ->
+                val headCode = response.code
+                if (headCode == 405 || headCode == 501) {
+                    throw IllegalStateException("HEAD unsupported ($headCode)")
+                }
+                headCode
+            }
+        } catch (_: Exception) {
+            val getRequest = Request.Builder()
+                .url(secureUrl)
+                .get()
+                .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Heritage Link Validator)")
+                .header("Range", "bytes=0-1024")
+                .build()
+            httpClient.newCall(getRequest).execute().use { it.code }
         }
     }
 
     /**
      * Opens a secure Chrome Custom Tab, styled with ArchiefHub branding.
      * Falls back gracefully to standard browser Intent if Custom Tabs is unavailable.
+     * Returns true if a browser handler accepted the intent, false otherwise.
      */
-    fun openSecureCustomTab(context: Context, rawUrl: String) {
+    fun openSecureCustomTab(context: Context, rawUrl: String): Boolean {
         val secureUrl = dynamicUrlOverrides[rawUrl] ?: enforceHttps(rawUrl)
         val uri = Uri.parse(secureUrl)
 
-        try {
+        return try {
             val colorSchemeParams = CustomTabColorSchemeParams.Builder()
                 .setToolbarColor(CUSTOM_TAB_TOOLBAR_COLOR)
                 .setNavigationBarColor(CUSTOM_TAB_TOOLBAR_COLOR)
@@ -319,6 +362,7 @@ object LinkSecurityManager {
 
             customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             customTabsIntent.launchUrl(context, uri)
+            true
         } catch (e: Exception) {
             safeLogE(TAG, "Chrome Custom Tabs failed, falling back to ACTION_VIEW", e)
             try {
@@ -326,8 +370,10 @@ object LinkSecurityManager {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(fallbackIntent)
+                true
             } catch (ex: Exception) {
                 safeLogE(TAG, "Unable to launch browser for: $secureUrl", ex)
+                false
             }
         }
     }

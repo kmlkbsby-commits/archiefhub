@@ -4,6 +4,25 @@ package com.example.util
  * Full 5-language UI string dictionary supporting NL, EN, DE, FR, and ES
  * across all screens, tabs, filters, modals, calendar labels, and status banners.
  */
+data class LocationStrings(
+    val locationDetectTitle: String,
+    val locationDetectSubtitle: String,
+    val detectRegionBtn: String,
+    val detectingLocationLabel: String,
+    val locationPermissionDeniedTitle: String,
+    val locationPermissionDeniedBody: String,
+    val locationPermissionPermanentBody: String,
+    val allowLocationPermissionBtn: String,
+    val openAppSettingsBtn: String,
+    val recheckPermissionBtn: String,
+    val locationServicesOffTitle: String,
+    val locationServicesOffBody: String,
+    val openLocationSettingsBtn: String,
+    val locationDetectedNoticePrefix: String,
+    val locationUnavailableNotice: String,
+    val settingsUnavailableNotice: String
+)
+
 data class LocalizedStrings(
     // Navigation & TopBar
     val navHome: String,
@@ -263,8 +282,31 @@ data class LocalizedStrings(
     val reportApprovedNotice: String,
     val reportRemovedNotice: String,
     val authRequiredNotice: String,
-    val actionFailedPrefix: String
+    val actionFailedPrefix: String,
+    val syncFailedNotice: String,
+    val cloudSyncErrorNotice: String,
+    val noBrowserErrorNotice: String,
+    val linkCopiedNotice: String,
+    val shareUnavailableNotice: String,
+    val location: LocationStrings
 ) {
+    val locationDetectTitle: String get() = location.locationDetectTitle
+    val locationDetectSubtitle: String get() = location.locationDetectSubtitle
+    val detectRegionBtn: String get() = location.detectRegionBtn
+    val detectingLocationLabel: String get() = location.detectingLocationLabel
+    val locationPermissionDeniedTitle: String get() = location.locationPermissionDeniedTitle
+    val locationPermissionDeniedBody: String get() = location.locationPermissionDeniedBody
+    val locationPermissionPermanentBody: String get() = location.locationPermissionPermanentBody
+    val allowLocationPermissionBtn: String get() = location.allowLocationPermissionBtn
+    val openAppSettingsBtn: String get() = location.openAppSettingsBtn
+    val recheckPermissionBtn: String get() = location.recheckPermissionBtn
+    val locationServicesOffTitle: String get() = location.locationServicesOffTitle
+    val locationServicesOffBody: String get() = location.locationServicesOffBody
+    val openLocationSettingsBtn: String get() = location.openLocationSettingsBtn
+    val locationDetectedNoticePrefix: String get() = location.locationDetectedNoticePrefix
+    val locationUnavailableNotice: String get() = location.locationUnavailableNotice
+    val settingsUnavailableNotice: String get() = location.settingsUnavailableNotice
+
     fun eventsCountLabel(count: Int): String = if (count == 1) "$count $eventsSingular" else "$count $eventsPlural"
     fun repliesCountLabel(count: Int): String = if (count == 1) "$count $repliesSingular" else "$count $repliesPlural"
     fun localizeCategory(raw: String): String = categoryNames[raw] ?: raw
@@ -546,7 +588,30 @@ object AppStrings {
         reportApprovedNotice = "Melding goedgekeurd",
         reportRemovedNotice = "Inhoud gemarkeerd als verwijderd",
         authRequiredNotice = "Meld u eerst aan met Google om deze actie uit te voeren.",
-        actionFailedPrefix = "Actie mislukt:"
+        actionFailedPrefix = "Actie mislukt:",
+        syncFailedNotice = "Vernieuwen mislukt — gecachte berichten blijven beschikbaar.",
+        cloudSyncErrorNotice = "Cloudsynchronisatie verstoord — controleer je verbinding en probeer het opnieuw.",
+        noBrowserErrorNotice = "Geen browser gevonden om deze link te openen.",
+        linkCopiedNotice = "Link gekopieerd naar klembord.",
+        shareUnavailableNotice = "Delen is niet beschikbaar op dit apparaat.",
+        location = LocationStrings(
+            locationDetectTitle = "Automatische regioherkenning",
+            locationDetectSubtitle = "Gebruik uw globale locatie (provincie/land) voor relevant archiefnieuws en regionale instellingen.",
+            detectRegionBtn = "Regio detecteren",
+            detectingLocationLabel = "Regio bepalen...",
+            locationPermissionDeniedTitle = "Locatietoegang vereist",
+            locationPermissionDeniedBody = "Locatietoegang is geweigerd. Geef alstublieft toegang zodat wij uw regio automatisch kunnen bepalen, of kies hieronder handmatig. De rest van de app blijft normaal werken.",
+            locationPermissionPermanentBody = "Locatietoegang is geblokkeerd. Open de app-instellingen en schakel locatie in om uw regio automatisch te detecteren.",
+            allowLocationPermissionBtn = "Toegang verlenen",
+            openAppSettingsBtn = "Instellingen openen",
+            recheckPermissionBtn = "Opnieuw controleren",
+            locationServicesOffTitle = "Locatievoorziening uitgeschakeld",
+            locationServicesOffBody = "Schakel de locatievoorziening op uw apparaat in om uw regio automatisch te herkennen, of kies handmatig.",
+            openLocationSettingsBtn = "Locatie-instellingen openen",
+            locationDetectedNoticePrefix = "Regio gedetecteerd:",
+            locationUnavailableNotice = "Kon geen recente locatie ophalen. Kies uw regio handmatig.",
+            settingsUnavailableNotice = "Kan de apparaatinstellingen niet openen."
+        )
     )
 
     private fun en() = LocalizedStrings(
@@ -814,7 +879,30 @@ object AppStrings {
         reportApprovedNotice = "Report approved",
         reportRemovedNotice = "Content marked as removed",
         authRequiredNotice = "Please sign in with Google first to perform this action.",
-        actionFailedPrefix = "Action failed:"
+        actionFailedPrefix = "Action failed:",
+        syncFailedNotice = "Refresh failed — cached articles remain available.",
+        cloudSyncErrorNotice = "Cloud sync interrupted — check your connection and try again.",
+        noBrowserErrorNotice = "No browser found to open this link.",
+        linkCopiedNotice = "Link copied to clipboard.",
+        shareUnavailableNotice = "Sharing is unavailable on this device.",
+        location = LocationStrings(
+            locationDetectTitle = "Automatic region detection",
+            locationDetectSubtitle = "Use your approximate location (province/country) to tailor regional archival news and directories.",
+            detectRegionBtn = "Detect region",
+            detectingLocationLabel = "Detecting region...",
+            locationPermissionDeniedTitle = "Location permission needed",
+            locationPermissionDeniedBody = "Location access was denied. Please grant permission so we can detect your region automatically, or pick a region manually below. All other features keep working.",
+            locationPermissionPermanentBody = "Location permission is disabled in system settings. Open App Settings to enable it, or select your region manually.",
+            allowLocationPermissionBtn = "Allow location",
+            openAppSettingsBtn = "Open Settings",
+            recheckPermissionBtn = "Check again",
+            locationServicesOffTitle = "Device location is turned off",
+            locationServicesOffBody = "Turn on device location services to detect your region automatically, or pick a region manually.",
+            openLocationSettingsBtn = "Location Settings",
+            locationDetectedNoticePrefix = "Region detected:",
+            locationUnavailableNotice = "Could not retrieve a recent device location. Please choose manually.",
+            settingsUnavailableNotice = "Unable to open system settings."
+        )
     )
 
     private fun de() = LocalizedStrings(
@@ -1082,7 +1170,30 @@ object AppStrings {
         reportApprovedNotice = "Meldung genehmigt",
         reportRemovedNotice = "Inhalt als entfernt markiert",
         authRequiredNotice = "Bitte melden Sie sich zuerst mit Google an.",
-        actionFailedPrefix = "Vorgang fehlgeschlagen:"
+        actionFailedPrefix = "Vorgang fehlgeschlagen:",
+        syncFailedNotice = "Aktualisierung fehlgeschlagen — zwischengespeicherte Beiträge bleiben verfügbar.",
+        cloudSyncErrorNotice = "Cloud-Synchronisation unterbrochen — prüfe deine Verbindung und versuche es erneut.",
+        noBrowserErrorNotice = "Kein Browser zum Öffnen dieses Links gefunden.",
+        linkCopiedNotice = "Link in die Zwischenablage kopiert.",
+        shareUnavailableNotice = "Teilen ist auf diesem Gerät nicht verfügbar.",
+        location = LocationStrings(
+            locationDetectTitle = "Automatische Regionserkennung",
+            locationDetectSubtitle = "Verwenden Sie Ihren ungefähren Standort (Region/Land) für passende Archivnachrichten.",
+            detectRegionBtn = "Region erkennen",
+            detectingLocationLabel = "Region wird ermittelt...",
+            locationPermissionDeniedTitle = "Standortberechtigung erforderlich",
+            locationPermissionDeniedBody = "Der Standortzugriff wurde abgelehnt. Bitte erlauben Sie den Zugriff zur automatischen Regionserkennung oder wählen Sie unten manuell aus. Alle anderen Funktionen bleiben nutzbar.",
+            locationPermissionPermanentBody = "Der Standortzugriff ist in den Systemeinstellungen deaktiviert. Öffnen Sie die App-Einstellungen, um ihn zu aktivieren.",
+            allowLocationPermissionBtn = "Standort erlauben",
+            openAppSettingsBtn = "Einstellungen öffnen",
+            recheckPermissionBtn = "Erneut prüfen",
+            locationServicesOffTitle = "Standortdienste deaktiviert",
+            locationServicesOffBody = "Aktivieren Sie die Standortdienste Ihres Geräts für die automatische Erkennung oder wählen Sie manuell.",
+            openLocationSettingsBtn = "Standort-Einstellungen",
+            locationDetectedNoticePrefix = "Region erkannt:",
+            locationUnavailableNotice = "Kein aktueller Standort verfügbar. Bitte manuell auswählen.",
+            settingsUnavailableNotice = "Systemeinstellungen konnten nicht geöffnet werden."
+        )
     )
 
     private fun fr() = LocalizedStrings(
@@ -1350,7 +1461,30 @@ object AppStrings {
         reportApprovedNotice = "Signalement approuvé",
         reportRemovedNotice = "Contenu marqué comme supprimé",
         authRequiredNotice = "Veuillez d'abord vous connecter avec Google.",
-        actionFailedPrefix = "Échec de l'action :"
+        actionFailedPrefix = "Échec de l'action :",
+        syncFailedNotice = "Échec de l'actualisation — les articles en cache restent disponibles.",
+        cloudSyncErrorNotice = "Synchronisation cloud interrompue — vérifiez votre connexion et réessayez.",
+        noBrowserErrorNotice = "Aucun navigateur trouvé pour ouvrir ce lien.",
+        linkCopiedNotice = "Lien copié dans le presse-papiers.",
+        shareUnavailableNotice = "Le partage n'est pas disponible sur cet appareil.",
+        location = LocationStrings(
+            locationDetectTitle = "Détection automatique de région",
+            locationDetectSubtitle = "Utilisez votre position approximative (région/pays) pour adapter les actualités archivistiques.",
+            detectRegionBtn = "Détecter la région",
+            detectingLocationLabel = "Détection en cours...",
+            locationPermissionDeniedTitle = "Autorisation de localisation requise",
+            locationPermissionDeniedBody = "L'accès à la localisation a été refusé. Veuillez autoriser l'accès pour détecter votre région ou sélectionnez-la manuellement ci-dessous. Le reste de l'application continue de fonctionner.",
+            locationPermissionPermanentBody = "La localisation est désactivée dans les paramètres système. Ouvrez les paramètres de l'application pour l'activer.",
+            allowLocationPermissionBtn = "Autoriser l'accès",
+            openAppSettingsBtn = "Ouvrir les paramètres",
+            recheckPermissionBtn = "Vérifier à nouveau",
+            locationServicesOffTitle = "Services de localisation désactivés",
+            locationServicesOffBody = "Activez la localisation de votre appareil pour détecter votre région automatiquement, ou choisissez-la manuellement.",
+            openLocationSettingsBtn = "Paramètres de localisation",
+            locationDetectedNoticePrefix = "Région détectée :",
+            locationUnavailableNotice = "Impossible d'obtenir une position récente. Choisissez votre région manuellement.",
+            settingsUnavailableNotice = "Impossible d'ouvrir les paramètres système."
+        )
     )
 
     private fun es() = LocalizedStrings(
@@ -1618,6 +1752,29 @@ object AppStrings {
         reportApprovedNotice = "Reporte aprobado",
         reportRemovedNotice = "Contenido marcado como eliminado",
         authRequiredNotice = "Inicia sesión con Google primero para realizar esta acción.",
-        actionFailedPrefix = "Error en la acción:"
+        actionFailedPrefix = "Error en la acción:",
+        syncFailedNotice = "Error al actualizar — los artículos en caché siguen disponibles.",
+        cloudSyncErrorNotice = "Sincronización en la nube interrumpida — comprueba tu conexión e inténtalo de nuevo.",
+        noBrowserErrorNotice = "No se encontró ningún navegador para abrir este enlace.",
+        linkCopiedNotice = "Enlace copiado al portapapeles.",
+        shareUnavailableNotice = "Compartir no está disponible en este dispositivo.",
+        location = LocationStrings(
+            locationDetectTitle = "Detección automática de región",
+            locationDetectSubtitle = "Usa tu ubicación aproximada (región/país) para adaptar las noticias y archivos cercanos.",
+            detectRegionBtn = "Detectar región",
+            detectingLocationLabel = "Detectando región...",
+            locationPermissionDeniedTitle = "Permiso de ubicación requerido",
+            locationPermissionDeniedBody = "Se denegó el acceso a la ubicación. Concede el permiso para detectar tu región automáticamente o elige una manualmente abajo. El resto de la app sigue funcionando con normalidad.",
+            locationPermissionPermanentBody = "El permiso de ubicación está desactivado en los ajustes del sistema. Abre los ajustes de la aplicación para activarlo.",
+            allowLocationPermissionBtn = "Permitir ubicación",
+            openAppSettingsBtn = "Abrir ajustes",
+            recheckPermissionBtn = "Comprobar de nuevo",
+            locationServicesOffTitle = "Ubicación del dispositivo desactivada",
+            locationServicesOffBody = "Activa los servicios de ubicación de tu dispositivo para detectar tu región o selecciónala manualmente.",
+            openLocationSettingsBtn = "Ajustes de ubicación",
+            locationDetectedNoticePrefix = "Región detectada:",
+            locationUnavailableNotice = "No se pudo obtener una ubicación reciente. Selecciónala manualmente.",
+            settingsUnavailableNotice = "No se pudieron abrir los ajustes del sistema."
+        )
     )
 }

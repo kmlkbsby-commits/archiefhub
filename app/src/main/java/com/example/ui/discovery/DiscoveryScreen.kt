@@ -1,5 +1,6 @@
 package com.example.ui.discovery
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Work
@@ -84,7 +85,7 @@ import com.example.ui.components.adaptiveScroll
 import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.searchKeyboardNavigation
 import com.example.ui.heritage.HeritageDirectoryModal
-import com.example.ui.home.NewsCard
+import com.example.ui.home.CleanNewsCard
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.vacancies.VacancyCard
 import com.example.ui.viewmodel.ArchiefViewModel
@@ -119,7 +120,11 @@ fun DiscoveryScreen(
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val lastUpdatedText by viewModel.lastUpdatedText.collectAsStateWithLifecycle()
-    val savedIds = savedItems.map { it.id }.toSet()
+    val savedIds = remember(savedItems) { savedItems.map { it.id }.toSet() }
+
+    BackHandler(enabled = selectedTab != 0 && !showHeritageModal) {
+        selectedTab = 0
+    }
 
     val newsListState = rememberLazyListState()
     val dossiersListState = rememberLazyListState()
@@ -139,48 +144,58 @@ fun DiscoveryScreen(
     val vacancyFilterKeys = listOf("ALL", "Permanent", "Temp", "Internship")
 
     val isAllCategories = selectedCategory == "ALL" || selectedCategory == "Alle"
-    val filteredNews = newsList.filter { item ->
-        val matchesCategory = isAllCategories || item.category.equals(selectedCategory, ignoreCase = true)
-        val matchesQuery = searchQuery.isBlank() ||
-            item.title.contains(searchQuery, ignoreCase = true) ||
-            item.summary.contains(searchQuery, ignoreCase = true) ||
-            item.sourceName.contains(searchQuery, ignoreCase = true)
-        matchesCategory && matchesQuery
+    val filteredNews = remember(newsList, selectedCategory, isAllCategories, searchQuery) {
+        newsList.filter { item ->
+            val matchesCategory = isAllCategories || item.category.equals(selectedCategory, ignoreCase = true)
+            val matchesQuery = searchQuery.isBlank() ||
+                item.title.contains(searchQuery, ignoreCase = true) ||
+                item.summary.contains(searchQuery, ignoreCase = true) ||
+                item.sourceName.contains(searchQuery, ignoreCase = true)
+            matchesCategory && matchesQuery
+        }
     }
 
-    val filteredDossiers = viewModel.repository.allDossiers.filter { dossier ->
-        searchQuery.isBlank() ||
-            dossier.title.contains(searchQuery, ignoreCase = true) ||
-            dossier.summary.contains(searchQuery, ignoreCase = true)
+    val allDossiers = viewModel.repository.allDossiers
+    val filteredDossiers = remember(allDossiers, searchQuery) {
+        allDossiers.filter { dossier ->
+            searchQuery.isBlank() ||
+                dossier.title.contains(searchQuery, ignoreCase = true) ||
+                dossier.summary.contains(searchQuery, ignoreCase = true)
+        }
     }
 
-    val filteredRecords = viewModel.repository.archiveRecords.filter { record ->
-        searchQuery.isBlank() ||
-            record.title.contains(searchQuery, ignoreCase = true) ||
-            record.institution.contains(searchQuery, ignoreCase = true) ||
-            record.collectionName.contains(searchQuery, ignoreCase = true) ||
-            record.description.contains(searchQuery, ignoreCase = true)
+    val allArchiveRecords = viewModel.repository.archiveRecords
+    val filteredRecords = remember(allArchiveRecords, searchQuery) {
+        allArchiveRecords.filter { record ->
+            searchQuery.isBlank() ||
+                record.title.contains(searchQuery, ignoreCase = true) ||
+                record.institution.contains(searchQuery, ignoreCase = true) ||
+                record.collectionName.contains(searchQuery, ignoreCase = true) ||
+                record.description.contains(searchQuery, ignoreCase = true)
+        }
     }
 
     val isAllVacancies = selectedVacancyFilter == "ALL" || selectedVacancyFilter == "Alle"
-    val filteredVacancies = vacancies.filter { vac ->
-        val matchesType = when (selectedVacancyFilter) {
-            "ALL", "Alle" -> true
-            "Permanent", "Vast" -> vac.employmentType.contains("Vast", ignoreCase = true) ||
-                vac.employmentType.contains("Permanent", ignoreCase = true)
-            "Temp", "Tijdelijk" -> vac.employmentType.contains("Tijdelijk", ignoreCase = true) ||
-                vac.employmentType.contains("Temp", ignoreCase = true) ||
-                vac.employmentType.contains("Fixed", ignoreCase = true)
-            "Internship", "Stage" -> vac.isInternship || vac.employmentType.contains("Stage", ignoreCase = true) ||
-                vac.employmentType.contains("Internship", ignoreCase = true)
-            else -> vac.employmentType.contains(selectedVacancyFilter, ignoreCase = true)
+    val filteredVacancies = remember(vacancies, selectedVacancyFilter, searchQuery) {
+        vacancies.filter { vac ->
+            val matchesType = when (selectedVacancyFilter) {
+                "ALL", "Alle" -> true
+                "Permanent", "Vast" -> vac.employmentType.contains("Vast", ignoreCase = true) ||
+                    vac.employmentType.contains("Permanent", ignoreCase = true)
+                "Temp", "Tijdelijk" -> vac.employmentType.contains("Tijdelijk", ignoreCase = true) ||
+                    vac.employmentType.contains("Temp", ignoreCase = true) ||
+                    vac.employmentType.contains("Fixed", ignoreCase = true)
+                "Internship", "Stage" -> vac.isInternship || vac.employmentType.contains("Stage", ignoreCase = true) ||
+                    vac.employmentType.contains("Internship", ignoreCase = true)
+                else -> vac.employmentType.contains(selectedVacancyFilter, ignoreCase = true)
+            }
+            val matchesSearch = searchQuery.isBlank() ||
+                vac.title.contains(searchQuery, ignoreCase = true) ||
+                vac.organization.contains(searchQuery, ignoreCase = true) ||
+                vac.location.contains(searchQuery, ignoreCase = true) ||
+                vac.summary.contains(searchQuery, ignoreCase = true)
+            matchesType && matchesSearch
         }
-        val matchesSearch = searchQuery.isBlank() ||
-            vac.title.contains(searchQuery, ignoreCase = true) ||
-            vac.organization.contains(searchQuery, ignoreCase = true) ||
-            vac.location.contains(searchQuery, ignoreCase = true) ||
-            vac.summary.contains(searchQuery, ignoreCase = true)
-        matchesType && matchesSearch
     }
 
     val focusManager = LocalFocusManager.current
@@ -517,7 +532,7 @@ fun DiscoveryScreen(
                             .adaptiveScroll(newsListState, coroutineScope)
                     ) {
                         items(filteredNews, key = { it.id }) { newsItem ->
-                            NewsCard(
+                            CleanNewsCard(
                                 newsItem = newsItem,
                                 isSaved = savedIds.contains(newsItem.id),
                                 languageCode = lang,
@@ -941,7 +956,7 @@ fun ArchiveRecordCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Default.OpenInNew,
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = strings.searchCatalog,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(12.dp)

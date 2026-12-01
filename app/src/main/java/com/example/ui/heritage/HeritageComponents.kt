@@ -26,11 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -102,15 +102,17 @@ fun HeritageDirectoryModal(
         "Limburg"
     )
 
-    val filteredList = organizations.filter { org ->
-        val isAll = selectedProvince == "ALL" || selectedProvince == "Alle"
-        val matchesProvince = isAll || org.province == selectedProvince
-        val matchesSearch = searchOrgQuery.isBlank() ||
-            org.name.contains(searchOrgQuery, ignoreCase = true) ||
-            org.abbreviation.contains(searchOrgQuery, ignoreCase = true) ||
-            org.city.contains(searchOrgQuery, ignoreCase = true) ||
-            org.description.contains(searchOrgQuery, ignoreCase = true)
-        matchesProvince && matchesSearch
+    val filteredList = remember(organizations, selectedProvince, searchOrgQuery) {
+        organizations.filter { org ->
+            val isAll = selectedProvince == "ALL" || selectedProvince == "Alle"
+            val matchesProvince = isAll || org.province == selectedProvince
+            val matchesSearch = searchOrgQuery.isBlank() ||
+                org.name.contains(searchOrgQuery, ignoreCase = true) ||
+                org.abbreviation.contains(searchOrgQuery, ignoreCase = true) ||
+                org.city.contains(searchOrgQuery, ignoreCase = true) ||
+                org.description.contains(searchOrgQuery, ignoreCase = true)
+            matchesProvince && matchesSearch
+        }
     }
 
     ArchiefWideDialog(
@@ -374,7 +376,9 @@ fun HeritageOrgCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val protocols = org.apiPidSupport.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                val protocols = remember(org.apiPidSupport) {
+                    org.apiPidSupport.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                }
                 protocols.forEach { protocol ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -405,7 +409,7 @@ fun HeritageOrgCard(
                 ) {
                     Text(strings.searchCatalog, style = MaterialTheme.typography.labelSmall)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
                 }
 
                 Button(
@@ -416,7 +420,7 @@ fun HeritageOrgCard(
                 ) {
                     Text(strings.visitWebsite, style = MaterialTheme.typography.labelSmall)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp))
                 }
             }
         }

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,10 +45,15 @@ fun ArchiefToastBanner(
     ) {
         if (!message.isNullOrBlank()) {
             val lower = message.lowercase()
-            val isRemovedOrError = listOf(
-                "verwijderd", "removed", "entfernt", "supprimé", "retiré", "eliminado",
+            val isBookmarkRemoved = listOf(
+                "verwijderd", "removed", "entfernt", "supprimé", "retiré", "eliminado"
+            ).any { lower.contains(it) }
+            val isRemovedOrError = isBookmarkRemoved || listOf(
                 "mislukt", "failed", "fehlgeschlagen", "échec", "error", "geannuleerd",
-                "cancelled", "abgebrochen", "annulé", "cancelado"
+                "cancelled", "abgebrochen", "annulé", "cancelado",
+                "verstoord", "interrupted", "unterbrochen", "interrompue", "interrumpida",
+                "geen browser", "no browser", "kein browser", "aucun navigateur", "ningún navegador",
+                "niet beschikbaar", "unavailable", "nicht verfügbar", "pas disponible", "no está disponible"
             ).any { lower.contains(it) }
 
             val isBookmark = listOf(
@@ -76,7 +82,8 @@ fun ArchiefToastBanner(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val icon = when {
-                        isRemovedOrError -> Icons.Default.BookmarkRemove
+                        isBookmarkRemoved -> Icons.Default.BookmarkRemove
+                        isRemovedOrError -> Icons.Default.ErrorOutline
                         isBookmark -> Icons.Default.BookmarkAdded
                         else -> Icons.Default.CheckCircle
                     }

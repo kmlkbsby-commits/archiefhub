@@ -51,7 +51,9 @@ fun ArchiefLinkErrorDialog(
     onDismiss: () -> Unit,
     onOpenFallback: (String) -> Unit,
     onForceOpen: (String) -> Unit,
-    onReportBroken: (String) -> Unit
+    onReportBroken: (String) -> Unit,
+    statusNotice: String? = null,
+    onCopySuccess: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val strings = AppStrings.get(languageCode)
@@ -59,6 +61,14 @@ fun ArchiefLinkErrorDialog(
     ArchiefWideDialog(
         onDismissRequest = onDismiss,
         maxWidth = 540.dp,
+        topBanner = {
+            ArchiefToastBanner(
+                message = statusNotice,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            )
+        },
         header = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -179,9 +189,15 @@ fun ArchiefLinkErrorDialog(
             ) {
                 TextButton(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = ClipData.newPlainText("Archive link", errorState.originalUrl)
-                        clipboard?.setPrimaryClip(clip)
+                        try {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = ClipData.newPlainText("Archive link", errorState.originalUrl)
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(clip)
+                                onCopySuccess?.invoke()
+                            }
+                        } catch (_: Exception) {
+                        }
                     },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)

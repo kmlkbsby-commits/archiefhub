@@ -10,7 +10,7 @@ object ShareUtil {
         body: String,
         chooserTitle: String = "Share",
         languageCode: String? = null
-    ) {
+    ): Boolean {
         val title = if (languageCode != null) {
             when (languageCode.lowercase()) {
                 "en" -> "Share via"
@@ -30,10 +30,11 @@ object ShareUtil {
         val chooser = Intent.createChooser(intent, title).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        try {
+        return try {
             context.startActivity(chooser)
+            true
         } catch (_: Exception) {
-            // Gracefully ignore when no share target is available
+            false
         }
     }
 
@@ -44,7 +45,7 @@ object ShareUtil {
         summary: String,
         url: String? = null,
         languageCode: String = "nl"
-    ) {
+    ): Boolean {
         val (sourcePrefix, linkPrefix, footer) = when (languageCode.lowercase()) {
             "en" -> Triple("Source:", "Official link:", "Shared via ArchiefHub")
             "de" -> Triple("Quelle:", "Offizieller Link:", "Geteilt über ArchiefHub")
@@ -67,6 +68,6 @@ object ShareUtil {
             appendLine()
             append(footer)
         }
-        shareText(context = context, subject = title, body = body, languageCode = languageCode)
+        return shareText(context = context, subject = title, body = body, languageCode = languageCode)
     }
 }

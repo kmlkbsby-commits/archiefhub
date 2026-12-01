@@ -24,13 +24,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -48,8 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -61,11 +65,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.Country
 import com.example.data.model.DossierItem
 import com.example.data.model.NewsItem
+import com.example.ui.components.LocationPermissionActionCard
 import com.example.ui.components.OfflineNoticeBanner
 import com.example.ui.components.SourceRightsBadge
 import com.example.ui.components.adaptiveScroll
@@ -74,6 +82,8 @@ import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
 import com.example.util.AppStrings
+import com.example.util.LocationPermissionState
+import com.example.util.LocationRegionHelper
 import com.example.util.isContentNew
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -84,9 +94,11 @@ fun HomeScreen(
     onOpenNewsDetail: (NewsItem) -> Unit,
     onOpenDossierDetail: (DossierItem) -> Unit,
     onOpenAssistant: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenCountryPicker: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val newsList by viewModel.newsItems.collectAsStateWithLifecycle()
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
     val userPrefs by viewModel.userPreferences.collectAsStateWithLifecycle()
@@ -95,27 +107,60 @@ fun HomeScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val recentlyViewed by viewModel.recentlyViewed.collectAsStateWithLifecycle()
     val showHomePartnerBanner by viewModel.showHomePartnerBanner.collectAsStateWithLifecycle()
+    val vacancies by viewModel.vacancies.collectAsStateWithLifecycle()
+    val isDetectingLocation by viewModel.isDetectingLocation.collectAsStateWithLifecycle()
 
     val lang = userPrefs.selectedLanguageCode
     val strings = AppStrings.get(lang)
-    val savedIds = savedItems.map { it.id }.toSet()
+    val savedIds = remember(savedItems) { savedItems.map { it.id }.toSet() }
+
+    var homeLocationState by remember(userPrefs.hasRequestedLocationPermission) {
+        mutableStateOf(
+            LocationRegionHelper.evaluateLocationState(
+                context = context,
+                wasPreviouslyRequested = userPrefs.hasRequestedLocationPermission
+            )
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, userPrefs.hasRequestedLocationPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                homeLocationState = LocationRegionHelper.evaluateLocationState(
+                    context = context,
+                    wasPreviouslyRequested = userPrefs.hasRequestedLocationPermission
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val currentCountry = userPrefs.selectedCountryCode.uppercase()
-    val regionalCountryObj = Country.ALL.find { it.code == currentCountry }
-        ?: Country.ALL.first()
+    val regionalCountryObj = remember(currentCountry) {
+        Country.ALL.find { it.code == currentCountry } ?: Country.ALL.first()
+    }
     val regionalTitle = "${strings.regionalNewsPrefix} ${Country.localizedName(regionalCountryObj.code, lang)}"
     val regionalFlag = "${regionalCountryObj.flag} ${regionalCountryObj.code}"
-    val regionalFilterList = if (currentCountry == "INT") {
-        newsList.filter { it.countryCode == "NL" }
-    } else {
-        newsList.filter { it.countryCode == currentCountry }
+    val regionalFilterList = remember(newsList, currentCountry) {
+        if (currentCountry == "INT") {
+            newsList.filter { it.countryCode == "NL" }
+        } else {
+            newsList.filter { it.countryCode == currentCountry }
+        }
     }
-    val primaryNews = if (regionalFilterList.isNotEmpty()) {
-        regionalFilterList.take(3)
-    } else {
-        newsList.filter { it.countryCode == "NL" }.take(3)
+    val primaryNews = remember(regionalFilterList, newsList) {
+        if (regionalFilterList.isNotEmpty()) {
+            regionalFilterList.take(3)
+        } else {
+            newsList.filter { it.countryCode == "NL" }.take(3)
+        }
     }
-    val intlNews = newsList.filter { it.countryCode == "INT" }.take(3)
+    val intlNews = remember(newsList) {
+        newsList.filter { it.countryCode == "INT" }.take(3)
+    }
     val topicOfTheDay = viewModel.repository.topicOfTheDay
 
     val listState = rememberLazyListState()
@@ -271,7 +316,7 @@ fun HomeScreen(
                                                         "NEWS" -> newsList.find { it.id == recent.id }?.let(onOpenNewsDetail)
                                                         "DOSSIER" -> viewModel.repository.allDossiers.find { it.id == recent.id }?.let(onOpenDossierDetail)
                                                         "RECORD", "ARCHIVE_RECORD" -> viewModel.repository.archiveRecords.find { it.id == recent.id }?.let { viewModel.selectArchiveRecord(it) }
-                                                        "VACANCY" -> viewModel.vacancies.value.find { it.id == recent.id }?.let { viewModel.selectVacancyItem(it) }
+                                                        "VACANCY" -> vacancies.find { it.id == recent.id }?.let { viewModel.selectVacancyItem(it) }
                                                     }
                                                 }
                                                 .testTag("recent_item_${recent.id}")
@@ -379,7 +424,7 @@ fun HomeScreen(
                                             ) {
                                                 Text(strings.visitPartner)
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                             }
                                             OutlinedButton(
                                                 onClick = { viewModel.dismissHomePartnerBanner() },
@@ -495,6 +540,24 @@ fun HomeScreen(
                         }
                     }
 
+                    // Location Permission Call-To-Action if previously denied or device location is disabled
+                    if (userPrefs.hasRequestedLocationPermission &&
+                        (homeLocationState == LocationPermissionState.DENIED_CAN_RETRY ||
+                            homeLocationState == LocationPermissionState.DENIED_PERMANENTLY ||
+                            homeLocationState == LocationPermissionState.SERVICES_DISABLED)
+                    ) {
+                        item {
+                            LocationPermissionActionCard(
+                                languageCode = lang,
+                                hasPreviouslyRequested = userPrefs.hasRequestedLocationPermission,
+                                isDetecting = isDetectingLocation,
+                                onMarkPermissionRequested = { viewModel.markLocationPermissionRequested() },
+                                onDetectRegion = { viewModel.detectDeviceRegion(context) },
+                                onSettingsLaunchFailed = { viewModel.postNotice(strings.settingsUnavailableNotice) }
+                            )
+                        }
+                    }
+
                     // Section: Regional News
                     item {
                         Row(
@@ -516,12 +579,26 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = regionalFlag,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Surface(
+                                onClick = onOpenCountryPicker,
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("home_regional_flag_picker")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = regionalFlag,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -715,23 +792,4 @@ fun CleanNewsCard(
             }
         }
     }
-}
-
-@Composable
-fun NewsCard(
-    newsItem: NewsItem,
-    isSaved: Boolean,
-    languageCode: String = "nl",
-    onToggleSave: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    CleanNewsCard(
-        newsItem = newsItem,
-        isSaved = isSaved,
-        languageCode = languageCode,
-        onToggleSave = onToggleSave,
-        onClick = onClick,
-        modifier = modifier
-    )
 }

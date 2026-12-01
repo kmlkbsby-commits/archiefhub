@@ -14,11 +14,16 @@ fun isContentNew(publishedAt: LocalDateTime): Boolean {
 }
 
 fun isContentNew(publishedEpochMillis: Long): Boolean {
-    val publishedAt = LocalDateTime.ofInstant(
-        Instant.ofEpochMilli(publishedEpochMillis),
-        ZoneId.systemDefault()
-    )
-    return isContentNew(publishedAt)
+    if (publishedEpochMillis <= 0L) return false
+    return try {
+        val publishedAt = LocalDateTime.ofInstant(
+            Instant.ofEpochMilli(publishedEpochMillis),
+            ZoneId.systemDefault()
+        )
+        isContentNew(publishedAt)
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /**
@@ -87,13 +92,4 @@ object LocalizedDateFormatter {
             .replaceFirstChar { it.uppercase() }
         return "$mName ${yearMonth.year}"
     }
-}
-
-object DutchDateFormatter {
-    fun getMonthAbbr(monthValue: Int): String = LocalizedDateFormatter.getMonthAbbr(monthValue, "nl")
-    fun getMonthFullName(monthValue: Int): String = LocalizedDateFormatter.getMonthFullName(monthValue, "nl")
-    fun getWeekdayAbbr(date: LocalDate): String = LocalizedDateFormatter.getWeekdayAbbr(date, "nl")
-    fun formatDayMonth(date: LocalDate): String = LocalizedDateFormatter.formatDayMonth(date, "nl")
-    fun formatFullDate(date: LocalDate): String = LocalizedDateFormatter.formatFullDate(date, "nl")
-    fun formatYearMonth(yearMonth: YearMonth): String = LocalizedDateFormatter.formatYearMonth(yearMonth, "nl")
 }

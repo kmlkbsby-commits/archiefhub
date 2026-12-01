@@ -16,11 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -73,6 +73,7 @@ fun NewsDetailDialog(
     onToggleSave: () -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
     statusNotice: String? = null,
+    onShareFailed: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -109,7 +110,7 @@ fun NewsDetailDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                ShareUtil.shareArchiveItem(
+                                val shared = ShareUtil.shareArchiveItem(
                                     context = context,
                                     title = newsItem.title,
                                     sourceName = newsItem.sourceName,
@@ -117,6 +118,7 @@ fun NewsDetailDialog(
                                     url = newsItem.sourceUrl,
                                     languageCode = languageCode
                                 )
+                                if (!shared) onShareFailed?.invoke()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -197,7 +199,7 @@ fun NewsDetailDialog(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
-                    imageVector = Icons.Default.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )
@@ -482,6 +484,7 @@ fun DossierDetailDialog(
     onToggleSave: () -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
     statusNotice: String? = null,
+    onShareFailed: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -523,7 +526,7 @@ fun DossierDetailDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                ShareUtil.shareArchiveItem(
+                                val shared = ShareUtil.shareArchiveItem(
                                     context = context,
                                     title = dossier.title,
                                     sourceName = dossier.expertReviewer,
@@ -531,6 +534,7 @@ fun DossierDetailDialog(
                                     url = "https://www.nationaalarchief.nl/",
                                     languageCode = languageCode
                                 )
+                                if (!shared) onShareFailed?.invoke()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -612,7 +616,7 @@ fun DossierDetailDialog(
             ) {
                 Text(strings.viewAtSource)
                 Spacer(modifier = Modifier.width(6.dp))
-                Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(imageVector = Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
             }
         }
     ) {
@@ -707,6 +711,7 @@ fun ArchiveRecordDetailModal(
     onToggleSave: () -> Unit,
     onOpenLink: () -> Unit,
     statusNotice: String? = null,
+    onShareFailed: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -743,7 +748,7 @@ fun ArchiveRecordDetailModal(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                ShareUtil.shareArchiveItem(
+                                val shared = ShareUtil.shareArchiveItem(
                                     context = context,
                                     title = record.title,
                                     sourceName = record.institution,
@@ -751,6 +756,7 @@ fun ArchiveRecordDetailModal(
                                     url = record.persistentUrl,
                                     languageCode = languageCode
                                 )
+                                if (!shared) onShareFailed?.invoke()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -820,7 +826,7 @@ fun ArchiveRecordDetailModal(
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("btn_modal_open_pid")
             ) {
-                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = strings.searchCatalog,

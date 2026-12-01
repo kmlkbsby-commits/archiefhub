@@ -222,13 +222,15 @@ fun CommunityScreen(
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    val activeChannelTopics = allTopics.filter { topic ->
-        val matchesChannel = topic.channelId == selectedChannel
-        val matchesSearch = forumSearchQuery.isBlank() ||
-            topic.title.contains(forumSearchQuery, ignoreCase = true) ||
-            topic.content.contains(forumSearchQuery, ignoreCase = true) ||
-            topic.authorName.contains(forumSearchQuery, ignoreCase = true)
-        matchesChannel && matchesSearch
+    val activeChannelTopics = remember(allTopics, selectedChannel, forumSearchQuery) {
+        allTopics.filter { topic ->
+            val matchesChannel = topic.channelId == selectedChannel
+            val matchesSearch = forumSearchQuery.isBlank() ||
+                topic.title.contains(forumSearchQuery, ignoreCase = true) ||
+                topic.content.contains(forumSearchQuery, ignoreCase = true) ||
+                topic.authorName.contains(forumSearchQuery, ignoreCase = true)
+            matchesChannel && matchesSearch
+        }
     }
 
     Box(

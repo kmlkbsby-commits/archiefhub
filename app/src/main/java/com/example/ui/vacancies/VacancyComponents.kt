@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -319,6 +319,7 @@ fun VacancyDetailModal(
     onToggleSave: () -> Unit,
     onOpenUrl: ((String) -> Unit)? = null,
     statusNotice: String? = null,
+    onShareFailed: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -352,7 +353,7 @@ fun VacancyDetailModal(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                ShareUtil.shareArchiveItem(
+                                val shared = ShareUtil.shareArchiveItem(
                                     context = context,
                                     title = vacancy.title,
                                     sourceName = vacancy.organization,
@@ -360,6 +361,7 @@ fun VacancyDetailModal(
                                     url = vacancy.applyUrl,
                                     languageCode = languageCode
                                 )
+                                if (!shared) onShareFailed?.invoke()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -426,7 +428,7 @@ fun VacancyDetailModal(
                 Text(strings.applyAtInstitution)
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
-                    imageVector = Icons.Default.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )

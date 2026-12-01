@@ -2,6 +2,8 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -54,6 +57,7 @@ import com.example.util.AppStrings
 import com.example.util.link.LinkErrorState
 import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -580,5 +584,196 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText(esStrings.navAgenda).assertIsDisplayed()
         composeTestRule.onNodeWithText(esStrings.navCommunity).assertIsDisplayed()
         composeTestRule.onNodeWithText(esStrings.navProfile).assertIsDisplayed()
+    }
+
+    @Test
+    fun aiAssistantJsonParserHandlesMarkdownFencesAndRejectsEmptyOrMalformedJson() {
+        val assistantRepo = com.example.data.repository.AiAssistantRepository()
+
+        val fenced = """
+            ```json
+            {
+              "executiveSummary": "Korte samenvatting.",
+              "keyTakeaways": ["Punt 1"],
+              "archivalStandard": "MDTO",
+              "practicalAdvice": "Pas MDTO toe."
+            }
+            ```
+        """.trimIndent()
+        val parsed = assistantRepo.parseArticleSummaryJson(fenced)
+        assertEquals("Korte samenvatting.", parsed.executiveSummary)
+        assertEquals("MDTO", parsed.archivalStandard)
+
+        var threwOnEmpty = false
+        try {
+            assistantRepo.parseArticleSummaryJson("{}")
+        } catch (_: IllegalStateException) {
+            threwOnEmpty = true
+        }
+        assertTrue("Empty JSON summary should fail cleanly", threwOnEmpty)
+
+        var threwOnMalformed = false
+        try {
+            assistantRepo.parseArticleSummaryJson("Geen JSON beschikbaar")
+        } catch (_: Exception) {
+            threwOnMalformed = true
+        }
+        assertTrue("Malformed non-JSON response should throw cleanly", threwOnMalformed)
+    }
+
+    @Test
+    fun stepByStepBackNavigationDismissesSubTabAndCalendarViewBeforeReturningHome() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel(app)
+        var backDispatcher: OnBackPressedDispatcher? = null
+
+        composeTestRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            ArchiefHubTheme {
+                ArchiefHubApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Go to Discover -> Catalogs tab (index 2)
+        composeTestRule.onNodeWithTag("tab_discover").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("discovery_tab_row").performScrollToIndex(2)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("discovery_tab_2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("search_bar_heritage_guide_btn").assertIsDisplayed()
+
+        // First back: returns to Discover default tab (0), stays in Discover
+        composeTestRule.runOnUiThread { backDispatcher?.onBackPressed() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_news_category_filter").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("discovery_screen").assertIsDisplayed()
+
+        // Second back: returns to Home
+        composeTestRule.runOnUiThread { backDispatcher?.onBackPressed() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_search_card").assertIsDisplayed()
+
+        // Go to Agenda -> toggle Monthly Grid
+        composeTestRule.onNodeWithTag("tab_agenda").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_toggle_calendar_expand").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_month_grid").assertIsDisplayed()
+
+        // First back: collapses Monthly Grid to Weekly strip
+        composeTestRule.runOnUiThread { backDispatcher?.onBackPressed() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("agenda_week_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("agenda_month_grid").assertDoesNotExist()
+
+        // Second back: returns to Home
+        composeTestRule.runOnUiThread { backDispatcher?.onBackPressed() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_search_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun linkErrorCopyCallbackAndLocalizedErrorNoticesWorkSafely() {
+        var copied = false
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                ArchiefLinkErrorDialog(
+                    errorState = LinkErrorState(
+                        originalUrl = "https://www.nationaalarchief.nl/404",
+                        fallbackUrl = "https://www.nationaalarchief.nl/",
+                        domainName = "Nationaal Archief",
+                        statusCode = 404,
+                        errorDescription = "Not Found"
+                    ),
+                    languageCode = "nl",
+                    onDismiss = {},
+                    onOpenFallback = {},
+                    onForceOpen = {},
+                    onReportBroken = {},
+                    onCopySuccess = { copied = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_link_copy").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(copied)
+
+        listOf("nl", "en", "de", "fr", "es").forEach { code ->
+            val s = AppStrings.get(code)
+            assertFalse(s.syncFailedNotice.isBlank())
+            assertFalse(s.cloudSyncErrorNotice.isBlank())
+            assertFalse(s.noBrowserErrorNotice.isBlank())
+            assertFalse(s.linkCopiedNotice.isBlank())
+            assertFalse(s.shareUnavailableNotice.isBlank())
+            assertFalse(s.locationPermissionDeniedTitle.isBlank())
+            assertFalse(s.locationPermissionDeniedBody.isBlank())
+            assertFalse(s.allowLocationPermissionBtn.isBlank())
+            assertFalse(s.openAppSettingsBtn.isBlank())
+            assertFalse(s.openLocationSettingsBtn.isBlank())
+        }
+    }
+
+    @Test
+    fun locationPermissionCallToActionAndNonBlockingManualSelection() {
+        var retryTapped = false
+        var appSettingsTapped = false
+        var locationSettingsTapped = false
+        var selectedCountry = ""
+        var permissionState by mutableStateOf(com.example.util.LocationPermissionState.DENIED_CAN_RETRY)
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                androidx.compose.foundation.layout.Column {
+                    com.example.ui.components.LocationPermissionActionCard(
+                        languageCode = "nl",
+                        hasPreviouslyRequested = true,
+                        isDetecting = false,
+                        onMarkPermissionRequested = {},
+                        onDetectRegion = {},
+                        onSettingsLaunchFailed = {},
+                        testStateOverride = permissionState,
+                        onRequestPermissionOverride = { retryTapped = true },
+                        onOpenAppSettingsOverride = { appSettingsTapped = true },
+                        onOpenDeviceLocationSettingsOverride = { locationSettingsTapped = true }
+                    )
+                    com.example.ui.components.CountryPickerDialog(
+                        currentCountryCode = "NL",
+                        languageCode = "nl",
+                        onSelectCountry = { selectedCountry = it },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1) Denied (can retry): explicit "Toegang verlenen" & "Instellingen openen" CTAs appear
+        val nlStrings = AppStrings.get("nl")
+        composeTestRule.onNodeWithTag("btn_request_location_permission").assertIsDisplayed().performClick()
+        assertTrue(retryTapped)
+        composeTestRule.onNodeWithTag("btn_open_location_settings").assertIsDisplayed().performClick()
+        assertTrue(appSettingsTapped)
+
+        // 2) Permanently denied: App Settings CTA + re-check CTA appear
+        appSettingsTapped = false
+        permissionState = com.example.util.LocationPermissionState.DENIED_PERMANENTLY
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_open_location_settings").assertIsDisplayed().performClick()
+        assertTrue(appSettingsTapped)
+        composeTestRule.onNodeWithTag("btn_recheck_location_permission").assertIsDisplayed()
+
+        // 3) Device location services disabled: Location Settings CTA appears
+        permissionState = com.example.util.LocationPermissionState.SERVICES_DISABLED
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_open_device_location_settings").assertIsDisplayed().performClick()
+        assertTrue(locationSettingsTapped)
+
+        // 4) Non-blocking guarantee: manual country selection in CountryPickerDialog still works
+        composeTestRule.onNodeWithText("🇫🇷  Frankrijk").performScrollTo().performClick()
+        assertEquals("FR", selectedCountry)
+        assertFalse(nlStrings.locationPermissionDeniedBody.isBlank())
     }
 }

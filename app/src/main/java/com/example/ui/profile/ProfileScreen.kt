@@ -80,6 +80,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.Country
 import com.example.ui.admin.AdminDashboardDialog
 import com.example.ui.components.ArchiefWideDialog
+import com.example.ui.components.LocationPermissionActionCard
 import com.example.ui.components.adaptiveScroll
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
@@ -102,6 +103,7 @@ fun ProfileScreen(
     val reportedTopics by viewModel.reportedTopics.collectAsStateWithLifecycle()
     val archivalUsers by viewModel.archivalUsers.collectAsStateWithLifecycle()
     val recentlyViewed by viewModel.recentlyViewed.collectAsStateWithLifecycle()
+    val isDetectingLocation by viewModel.isDetectingLocation.collectAsStateWithLifecycle()
 
     val lang = preferences.selectedLanguageCode
     val strings = AppStrings.get(lang)
@@ -469,6 +471,16 @@ fun ProfileScreen(
                                 modifier = Modifier.widthIn(max = 170.dp)
                             )
                         }
+
+                        LocationPermissionActionCard(
+                            languageCode = lang,
+                            hasPreviouslyRequested = preferences.hasRequestedLocationPermission,
+                            isDetecting = isDetectingLocation,
+                            onMarkPermissionRequested = { viewModel.markLocationPermissionRequested() },
+                            onDetectRegion = { viewModel.detectDeviceRegion(context) },
+                            onSettingsLaunchFailed = { viewModel.postNotice(strings.settingsUnavailableNotice) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 

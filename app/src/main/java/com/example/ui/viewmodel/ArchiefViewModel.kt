@@ -13,8 +13,8 @@ import com.example.data.local.RecentlyViewedEntity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.ArchivalUser
 import com.example.data.model.ArchiveRecord
-import com.example.data.model.ArchiveUiState
 import com.example.data.model.AssistantMessage
+import com.example.data.model.Country
 import com.example.data.model.DossierItem
 import com.example.data.model.EventItem
 import com.example.data.model.ForumReply
@@ -28,9 +28,9 @@ import com.example.data.repository.AiArticleSummary
 import com.example.data.repository.AiAssistantRepository
 import com.example.data.repository.ArchiefRepository
 import com.example.data.repository.FirestoreRepository
-import com.example.data.repository.UserPreferencesRepository
 import com.example.util.AppStrings
 import com.example.util.LocalizedStrings
+import com.example.util.LocationRegionHelper
 import com.example.util.NetworkMonitor
 import com.example.util.ShareUtil
 import com.example.util.changeAppLanguage
@@ -77,7 +77,6 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     val repository = ArchiefRepository(database, firestoreRepository)
     val assistantRepository = AiAssistantRepository(database)
     val preferencesManager = PreferencesManager(application)
-    val userPreferencesRepository = UserPreferencesRepository(application)
     val googleAuthUiClient = GoogleAuthUiClient(application)
     private val networkMonitor = NetworkMonitor(application)
 
@@ -86,6 +85,9 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _isDetectingLocation = MutableStateFlow(false)
+    val isDetectingLocation: StateFlow<Boolean> = _isDetectingLocation.asStateFlow()
 
     val recentlyViewed: StateFlow<List<RecentlyViewedEntity>> = repository.recentlyViewed
         .stateIn(
@@ -155,21 +157,17 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                 if (!networkMonitor.checkCurrentConnectivity()) {
                     _statusNotice.value = currentStrings().offlineNotice
                 } else {
-                    val synced = repository.syncLatestArchiveData()
+                    val synced = repository.syncLatestArchiveData(force = true)
                     _statusNotice.value = if (synced) {
                         "${currentStrings().onlineNoticePrefix} ${repository.lastUpdatedTime.value}"
                     } else {
-                        "${currentStrings().onlineNoticePrefix} ${repository.lastUpdatedTime.value}"
+                        currentStrings().syncFailedNotice
                     }
                 }
             } finally {
                 _isRefreshing.value = false
             }
         }
-    }
-
-    fun fetchArchiveNews(location: String): Flow<ArchiveUiState> {
-        return repository.fetchArchiveNewsState(location)
     }
 
     val userPreferences: StateFlow<UserPreferences> = preferencesManager.userPreferencesFlow
@@ -179,19 +177,8 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             initialValue = UserPreferences()
         )
 
-    val uiState: StateFlow<ArchiveUiState> = userPreferencesRepository.userPreferencesFlow
-        .flatMapLatest { prefs ->
-            fetchArchiveNews(prefs.location)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ArchiveUiState.Loading
-        )
-
     fun onLocationChanged(newLocation: String, newLanguage: String) {
         viewModelScope.launch {
-            userPreferencesRepository.updateLocationAndLanguage(newLocation, newLanguage)
             preferencesManager.setCountry(newLocation)
             preferencesManager.setLanguage(newLanguage)
             changeAppLanguage(newLanguage)
@@ -200,13 +187,23 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val _cloudSyncError = MutableStateFlow<String?>(null)
+    val cloudSyncError: StateFlow<String?> = _cloudSyncError.asStateFlow()
+
+    fun clearCloudSyncError() {
+        _cloudSyncError.value = null
+    }
+
     private val cloudSavedItemsFlow: Flow<List<SavedItemEntity>> = _firebaseUser
         .flatMapLatest { user ->
             if (user == null) {
                 flowOf(emptyList())
             } else {
                 firestoreRepository.observeSavedItems()
-                    .onEach { cloudItems -> repository.syncSavedItemsFromCloud(cloudItems) }
+                    .onEach { cloudItems ->
+                        _cloudSyncError.value = null
+                        repository.syncSavedItemsFromCloud(cloudItems)
+                    }
                     .catch { error ->
                         unwrapOrRethrowCancellation(error)
                         emit(emptyList())
@@ -242,6 +239,7 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
                 flowOf(emptyList())
             } else {
                 firestoreRepository.observeActiveTopics()
+                    .onEach { _cloudSyncError.value = null }
                     .catch { error ->
                         unwrapOrRethrowCancellation(error)
                         emit(emptyList())
@@ -378,12 +376,6 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     private val _selectedCategoryFilter = MutableStateFlow("ALL")
     val selectedCategoryFilter: StateFlow<String> = _selectedCategoryFilter.asStateFlow()
 
-    private val _isMonthView = MutableStateFlow(false)
-    val isMonthView: StateFlow<Boolean> = _isMonthView.asStateFlow()
-
-    private val _agendaFilter = MutableStateFlow("ALL")
-    val agendaFilter: StateFlow<String> = _agendaFilter.asStateFlow()
-
     private val _assistantInput = MutableStateFlow("")
     val assistantInput: StateFlow<String> = _assistantInput.asStateFlow()
 
@@ -411,6 +403,9 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
         Log.w(TAG, "Firestore stream notice", firestoreError ?: error)
+        if (_firebaseUser.value != null) {
+            _cloudSyncError.value = currentStrings().cloudSyncErrorNotice
+        }
     }
 
     fun dismissNotice() {
@@ -518,14 +513,6 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCategoryFilter(category: String) {
         _selectedCategoryFilter.value = category
-    }
-
-    fun toggleAgendaView(isMonth: Boolean) {
-        _isMonthView.value = isMonth
-    }
-
-    fun setAgendaFilter(filter: String) {
-        _agendaFilter.value = filter
     }
 
     fun setSelectedChannel(channelId: String) {
@@ -838,32 +825,55 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
         val strings = currentStrings()
         viewModelScope.launch {
             preferencesManager.setCountry(code)
-            userPreferencesRepository.updateLocationAndLanguage(code.lowercase(), userPreferences.value.selectedLanguageCode)
             _statusNotice.value = "${strings.countryLabel}: ${code.uppercase()}"
+        }
+    }
+
+    fun markLocationPermissionRequested() {
+        viewModelScope.launch {
+            preferencesManager.setLocationPermissionRequested(true)
+        }
+    }
+
+    fun detectDeviceRegion(context: Context) {
+        if (_isDetectingLocation.value) return
+        viewModelScope.launch {
+            _isDetectingLocation.value = true
+            try {
+                val strings = currentStrings()
+                val detected = LocationRegionHelper.detectCurrentRegion(context)
+                if (detected == null) {
+                    _statusNotice.value = strings.locationUnavailableNotice
+                } else {
+                    preferencesManager.setCountry(detected.countryCode)
+                    if (!detected.provinceName.isNullOrBlank()) {
+                        _heritageProvinceFilter.value = detected.provinceName
+                    }
+                    val lang = userPreferences.value.selectedLanguageCode
+                    val countryDisplay = Country.localizedName(detected.countryCode, lang)
+                    val detail = listOfNotNull(detected.displayLocality, detected.provinceName, countryDisplay)
+                        .distinct()
+                        .joinToString(", ")
+                    _statusNotice.value = "${strings.locationDetectedNoticePrefix} $detail"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _statusNotice.value = currentStrings().locationUnavailableNotice
+            } finally {
+                _isDetectingLocation.value = false
+            }
         }
     }
 
     fun setLanguage(code: String) {
         viewModelScope.launch {
             preferencesManager.setLanguage(code)
-            userPreferencesRepository.updateLocationAndLanguage(userPreferences.value.location, code)
             changeAppLanguage(code)
             _articleSummaryStates.value = emptyMap()
             val s = AppStrings.get(code)
             _statusNotice.value = "${s.languageLabel}: ${code.uppercase()}"
         }
-    }
-
-    fun cycleNextLanguage() {
-        val currentLang = userPreferences.value.selectedLanguageCode
-        val nextLang = when (currentLang) {
-            "nl" -> "en"
-            "en" -> "de"
-            "de" -> "fr"
-            "fr" -> "es"
-            else -> "nl"
-        }
-        setLanguage(nextLang)
     }
 
     fun setThemeMode(mode: String) {
@@ -972,16 +982,19 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
 
     fun exportUserData(context: Context? = null) {
         val lang = userPreferences.value.selectedLanguageCode
+        val strings = AppStrings.get(lang)
         val exportText = buildAvgExportText()
         if (context != null) {
-            ShareUtil.shareText(
+            val shared = ShareUtil.shareText(
                 context = context,
                 subject = "ArchiefHub AVG / GDPR Export",
                 body = exportText,
                 languageCode = lang
             )
+            _statusNotice.value = if (shared) strings.exportDataBtn else strings.shareUnavailableNotice
+        } else {
+            _statusNotice.value = strings.exportDataBtn
         }
-        _statusNotice.value = currentStrings().exportDataBtn
     }
 
     fun submitBugReport(category: String, description: String) {
@@ -1084,7 +1097,9 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
             try {
                 when (val result = LinkSecurityManager.validateLinkHealth(rawUrlOrKey)) {
                     is LinkHealthResult.Healthy -> {
-                        LinkSecurityManager.openSecureCustomTab(context, result.secureUrl)
+                        if (!LinkSecurityManager.openSecureCustomTab(context, result.secureUrl)) {
+                            _statusNotice.value = currentStrings().noBrowserErrorNotice
+                        }
                     }
                     is LinkHealthResult.NotFound -> {
                         _linkErrorState.value = LinkErrorState(
@@ -1133,6 +1148,8 @@ class ArchiefViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openSecureLinkDirect(context: Context, rawUrl: String) {
-        LinkSecurityManager.openSecureCustomTab(context, rawUrl)
+        if (!LinkSecurityManager.openSecureCustomTab(context, rawUrl)) {
+            _statusNotice.value = currentStrings().noBrowserErrorNotice
+        }
     }
 }

@@ -117,16 +117,20 @@ fun AdminDashboardDialog(
     val usersListState = rememberLazyListState()
     val reportsListState = rememberLazyListState()
 
-    val filteredUsers = archivalUsers.filter { user ->
-        userSearchQuery.isBlank() ||
-            user.name.contains(userSearchQuery, ignoreCase = true) ||
-            user.institution.contains(userSearchQuery, ignoreCase = true) ||
-            user.role.contains(userSearchQuery, ignoreCase = true) ||
-            user.email.contains(userSearchQuery, ignoreCase = true) ||
-            user.title.contains(userSearchQuery, ignoreCase = true)
+    val filteredUsers = remember(archivalUsers, userSearchQuery) {
+        archivalUsers.filter { user ->
+            userSearchQuery.isBlank() ||
+                user.name.contains(userSearchQuery, ignoreCase = true) ||
+                user.institution.contains(userSearchQuery, ignoreCase = true) ||
+                user.role.contains(userSearchQuery, ignoreCase = true) ||
+                user.email.contains(userSearchQuery, ignoreCase = true) ||
+                user.title.contains(userSearchQuery, ignoreCase = true)
+        }
     }
 
-    val pendingReportsCount = reportedTopics.count { isPendingReportStatus(it.status) }
+    val pendingReportsCount = remember(reportedTopics) {
+        reportedTopics.count { isPendingReportStatus(it.status) }
+    }
 
     ArchiefWideDialog(
         onDismissRequest = onDismiss,

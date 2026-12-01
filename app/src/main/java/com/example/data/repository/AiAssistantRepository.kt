@@ -212,7 +212,20 @@ class AiAssistantRepository(private val database: ArchiefDatabase? = null) {
     }
 
     fun parseArticleSummaryJson(rawJson: String): AiArticleSummary {
-        val json = JSONObject(rawJson)
+        val cleaned = rawJson.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val startIdx = cleaned.indexOf('{')
+        val endIdx = cleaned.lastIndexOf('}')
+        val jsonPayload = if (startIdx in 0 until endIdx) {
+            cleaned.substring(startIdx, endIdx + 1)
+        } else {
+            cleaned
+        }
+        val json = JSONObject(jsonPayload)
         val exec = json.optString("executiveSummary").trim()
         val array = json.optJSONArray("keyTakeaways")
         val takeaways = if (array != null) {
@@ -224,6 +237,9 @@ class AiAssistantRepository(private val database: ArchiefDatabase? = null) {
         }
         val standard = json.optString("archivalStandard").trim()
         val advice = json.optString("practicalAdvice").trim()
+        if (exec.isBlank() && takeaways.isEmpty() && standard.isBlank() && advice.isBlank()) {
+            throw IllegalStateException("AI summary JSON contained no usable fields.")
+        }
         return AiArticleSummary(
             executiveSummary = exec,
             keyTakeaways = takeaways,

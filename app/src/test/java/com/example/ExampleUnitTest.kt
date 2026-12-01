@@ -3,6 +3,7 @@ package com.example
 import com.example.data.auth.GoogleSignInResult
 import com.example.data.model.Country
 import com.example.data.model.EventItem
+import com.example.data.model.SpecialCalendarDay
 import com.example.data.model.SpecialDayCategory
 import com.example.data.model.UserPreferences
 import com.example.data.model.normalizeFirestoreSavedItemType
@@ -381,5 +382,84 @@ class ArchiefHubUnitTest {
 
         repo.clearRecentlyViewed()
         assertTrue(repo.recentlyViewed.first().isEmpty())
+    }
+
+    @Test
+    fun testDateSafetyWithExtremeEpochsAndOutOfRangeDays() {
+        assertFalse(isContentNew(0L))
+        assertFalse(isContentNew(-5000L))
+        assertFalse(isContentNew(Long.MAX_VALUE))
+
+        val extremeEvent = EventItem(
+            id = "ev_extreme",
+            title = "Extreme Timestamp",
+            organizer = "KVAN",
+            startTimestamp = Long.MAX_VALUE,
+            endTimestamp = Long.MAX_VALUE,
+            dateDisplay = "",
+            timeDisplay = "",
+            locationOrOnline = "Den Haag",
+            isOnline = true,
+            language = "NL",
+            price = "Gratis",
+            registrationDeadline = "",
+            sourceUrl = "https://www.kvan.nl/",
+            lastVerifiedDate = "",
+            category = "Webinar"
+        )
+        assertNotNull(extremeEvent.toLocalDate())
+
+        val overflowDay = SpecialCalendarDay(
+            id = "sp_overflow",
+            dayNumber = 99,
+            monthDisplay = "FEB",
+            weekdayDisplay = "ZA",
+            title = "Overflow Day",
+            category = SpecialDayCategory.PUBLIC_HOLIDAY,
+            categoryLabel = "Feestdag",
+            description = "Test",
+            officialAuthority = "Rijksoverheid",
+            sourceUrl = "https://www.rijksoverheid.nl/",
+            yearMonth = YearMonth.of(2026, 2)
+        )
+        assertEquals(LocalDate.of(2026, 2, 28), overflowDay.toLocalDate())
+
+        val underflowDay = overflowDay.copy(id = "sp_underflow", dayNumber = -3)
+        assertEquals(LocalDate.of(2026, 2, 1), underflowDay.toLocalDate())
+    }
+
+    @Test
+    fun testLinkSecuritySanitizesControlCharsAndUnsafeSchemes() {
+        val manager = LinkSecurityManager
+        assertEquals(
+            "https://www.nationaalarchief.nl/test",
+            manager.enforceHttps("  http://www.nationaalarchief.nl/test\r\n\t ")
+        )
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("intent://scan/#Intent;end"))
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("mailto:info@example.nl"))
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("tel:+31703315400"))
+        assertEquals("https://www.nationaalarchief.nl/", manager.enforceHttps("https://bad host name/path"))
+
+        manager.clearHealthCache()
+        assertEquals(0, manager.getCachedHealthSize())
+    }
+
+    @Test
+    fun testLocationRegionMapping() {
+        val nl = com.example.util.LocationRegionHelper.mapAddressToRegion(
+            isoCountryCode = "NL",
+            adminArea = "Gelderland",
+            locality = "Arnhem"
+        )
+        assertEquals("NL", nl.countryCode)
+        assertEquals("Gelderland", nl.provinceName)
+        assertEquals("Arnhem", nl.displayLocality)
+
+        val uk = com.example.util.LocationRegionHelper.mapAddressToRegion("gb", "Greater London", "London")
+        assertEquals("UK", uk.countryCode)
+        assertEquals(null, uk.provinceName)
+
+        val intl = com.example.util.LocationRegionHelper.mapAddressToRegion("US", "California", null)
+        assertEquals("INT", intl.countryCode)
     }
 }

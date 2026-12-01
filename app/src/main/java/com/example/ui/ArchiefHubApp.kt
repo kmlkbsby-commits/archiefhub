@@ -4,21 +4,31 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +75,8 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
     val statusNotice by viewModel.statusNotice.collectAsStateWithLifecycle()
 
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
-    val savedIds = savedItems.map { it.id }.toSet()
+    val savedIds = remember(savedItems) { savedItems.map { it.id }.toSet() }
+    val cloudSyncError by viewModel.cloudSyncError.collectAsStateWithLifecycle()
 
     val selectedNews by viewModel.selectedNewsItem.collectAsStateWithLifecycle()
     val selectedDossier by viewModel.selectedDossierItem.collectAsStateWithLifecycle()
@@ -73,6 +84,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
     val selectedRecord by viewModel.selectedArchiveRecord.collectAsStateWithLifecycle()
     val linkErrorState by viewModel.linkErrorState.collectAsStateWithLifecycle()
     val summaryStates by viewModel.articleSummaryStates.collectAsStateWithLifecycle()
+    val isDetectingLocation by viewModel.isDetectingLocation.collectAsStateWithLifecycle()
 
     val lang = preferences.selectedLanguageCode
     val strings = AppStrings.get(lang)
@@ -129,47 +141,97 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 }
             }
         ) { innerPadding ->
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useNavigationRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight()
+                cloudSyncError?.let { errorMsg ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("cloud_sync_error_banner")
                     ) {
-                        railItems.forEach { dest ->
-                            val isSelected = currentDestination == dest
-                            val label = dest.localizedLabel(lang)
-                            NavigationRailItem(
-                                selected = isSelected,
-                                onClick = { currentDestination = dest },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = {
-                                    AdaptiveText(
-                                        text = label,
-                                        maxLines = 2,
-                                        minFontSize = 9.sp,
-                                        textAlign = TextAlign.Center
-                                    )
-                                },
-                                modifier = Modifier.testTag(dest.testTag)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = errorMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { viewModel.clearCloudSyncError() },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("btn_dismiss_cloud_error")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.dismiss,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                    HorizontalDivider(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                    )
                 }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (useNavigationRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            railItems.forEach { dest ->
+                                val isSelected = currentDestination == dest
+                                val label = dest.localizedLabel(lang)
+                                NavigationRailItem(
+                                    selected = isSelected,
+                                    onClick = { currentDestination = dest },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (isSelected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = label
+                                        )
+                                    },
+                                    label = {
+                                        AdaptiveText(
+                                            text = label,
+                                            maxLines = 2,
+                                            minFontSize = 9.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
+                        }
+                        VerticalDivider(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        )
+                    }
 
                 Box(
                     modifier = Modifier
@@ -193,7 +255,8 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                                     },
                                     onOpenNewsDetail = { item -> viewModel.selectNewsItem(item) },
                                     onOpenDossierDetail = { dossier -> viewModel.selectDossierItem(dossier) },
-                                    onOpenAssistant = { currentDestination = NavDestination.ASSISTANT }
+                                    onOpenAssistant = { currentDestination = NavDestination.ASSISTANT },
+                                    onOpenCountryPicker = { showCountryDialog = true }
                                 )
                             }
 
@@ -225,7 +288,26 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                             }
                         }
                     }
+                    }
                 }
+            }
+        }
+
+        BackHandler(
+            enabled = linkErrorState != null ||
+                showCountryDialog ||
+                selectedNews != null ||
+                selectedDossier != null ||
+                selectedVacancy != null ||
+                selectedRecord != null
+        ) {
+            when {
+                linkErrorState != null -> viewModel.dismissLinkError()
+                showCountryDialog -> showCountryDialog = false
+                selectedNews != null -> viewModel.selectNewsItem(null)
+                selectedDossier != null -> viewModel.selectDossierItem(null)
+                selectedVacancy != null -> viewModel.selectVacancyItem(null)
+                selectedRecord != null -> viewModel.selectArchiveRecord(null)
             }
         }
 
@@ -237,7 +319,13 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                     viewModel.setCountry(code)
                     showCountryDialog = false
                 },
-                onDismiss = { showCountryDialog = false }
+                onDismiss = { showCountryDialog = false },
+                hasPreviouslyRequestedLocation = preferences.hasRequestedLocationPermission,
+                isDetectingLocation = isDetectingLocation,
+                statusNotice = statusNotice,
+                onMarkLocationPermissionRequested = { viewModel.markLocationPermissionRequested() },
+                onDetectRegion = { viewModel.detectDeviceRegion(context) },
+                onSettingsLaunchFailed = { viewModel.postNotice(strings.settingsUnavailableNotice) }
             )
         }
 
@@ -252,6 +340,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 onToggleSave = { viewModel.toggleSaveNews(news, isSaved) },
                 onOpenUrl = { url -> viewModel.openSecureLink(context, url) },
                 statusNotice = statusNotice,
+                onShareFailed = { viewModel.postNotice(strings.shareUnavailableNotice) },
                 onDismiss = { viewModel.selectNewsItem(null) }
             )
         }
@@ -265,6 +354,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 onToggleSave = { viewModel.toggleSaveDossier(dossier, isSaved) },
                 onOpenUrl = { url -> viewModel.openSecureLink(context, url) },
                 statusNotice = statusNotice,
+                onShareFailed = { viewModel.postNotice(strings.shareUnavailableNotice) },
                 onDismiss = { viewModel.selectDossierItem(null) }
             )
         }
@@ -278,6 +368,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 onToggleSave = { viewModel.toggleSaveVacancy(vacancy, isSaved) },
                 onOpenUrl = { url -> viewModel.openSecureLink(context, url) },
                 statusNotice = statusNotice,
+                onShareFailed = { viewModel.postNotice(strings.shareUnavailableNotice) },
                 onDismiss = { viewModel.selectVacancyItem(null) }
             )
         }
@@ -291,6 +382,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 onToggleSave = { viewModel.toggleSaveArchiveRecord(record, isSaved) },
                 onOpenLink = { viewModel.openSecureLink(context, record.persistentUrl) },
                 statusNotice = statusNotice,
+                onShareFailed = { viewModel.postNotice(strings.shareUnavailableNotice) },
                 onDismiss = { viewModel.selectArchiveRecord(null) }
             )
         }
@@ -310,6 +402,10 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 },
                 onReportBroken = { url ->
                     viewModel.reportBrokenLink(url)
+                },
+                statusNotice = statusNotice,
+                onCopySuccess = {
+                    viewModel.postNotice(strings.linkCopiedNotice)
                 }
             )
         }
@@ -322,7 +418,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 .zIndex(9999f),
             contentAlignment = Alignment.TopCenter
         ) {
-            if (selectedNews == null && selectedDossier == null && selectedVacancy == null && selectedRecord == null && !showCountryDialog) {
+            if (selectedNews == null && selectedDossier == null && selectedVacancy == null && selectedRecord == null && linkErrorState == null && !showCountryDialog) {
                 ArchiefToastBanner(message = statusNotice)
             }
         }
