@@ -2,6 +2,7 @@ package com.example.data.model
 
 import androidx.annotation.Keep
 import com.example.data.local.SavedItemEntity
+import com.example.domain.community.ForumFaqFormatter
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -27,6 +28,8 @@ data class FirestoreUser(
     val role: String = "MEMBER",
     val photoUrl: String? = null,
     val rulesAccepted: Boolean = false,
+    val acceptedTermsVersion: String? = null,
+    val acceptedTermsAtEpochMillis: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -101,19 +104,20 @@ data class FirestoreTopic(
 ) {
     fun toForumTopic(): ForumTopic {
         val ts = formatFirestoreTimestamp(createdAt)
+        val parsed = ForumFaqFormatter.parseContentAndRefs(content)
         return ForumTopic(
             id = id,
             channelId = channelId,
             title = title,
-            content = content,
+            content = parsed.cleanContent,
             authorName = authorName,
             authorInstitution = authorInstitution,
             timestamp = ts,
             repliesCount = repliesCount.coerceAtLeast(0L).toInt(),
             likesCount = likesCount.coerceAtLeast(0L).toInt(),
-            isDemo = false,
             isPinned = pinned,
-            authorId = authorId
+            authorId = authorId,
+            linkedFaqRefs = parsed.refs
         )
     }
 }
@@ -173,6 +177,35 @@ data class FirestoreReport(
             documentId = id,
             targetId = targetId,
             contentType = contentType
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreEventLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val eventId: String = "",
+    val eventTitle: String = "",
+    val organizer: String = "",
+    val eventDateEpochMillis: Long = 0L,
+    val notes: String = "",
+    val keyTakeaways: String = "",
+    val actionItems: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEventLogEntity(): com.example.data.local.EventLogEntity {
+        return com.example.data.local.EventLogEntity(
+            eventId = eventId.ifBlank { id },
+            eventTitle = eventTitle,
+            organizer = organizer,
+            eventDateEpochMillis = eventDateEpochMillis.coerceAtLeast(0L),
+            notes = notes,
+            keyTakeaways = keyTakeaways,
+            actionItems = actionItems,
+            updatedAtEpochMillis = updatedAt?.toDate()?.time ?: createdAt?.toDate()?.time ?: System.currentTimeMillis()
         )
     }
 }

@@ -20,9 +20,20 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.ui.graphics.Color
+import com.example.domain.pid.PidHealthReport
+import com.example.domain.pid.PidScheme
+import com.example.domain.pid.PidVerificationStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -265,7 +276,7 @@ fun NewsDetailDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clickable { isAiSummaryExpanded = !isAiSummaryExpanded },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -293,7 +304,7 @@ fun NewsDetailDialog(
                         if (summaryState is AiSummaryUiState.Success) {
                             IconButton(
                                 onClick = { onRequestSummary(true) },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -708,6 +719,8 @@ fun ArchiveRecordDetailModal(
     record: ArchiveRecord,
     isSaved: Boolean,
     languageCode: String = "nl",
+    pidHealthReport: PidHealthReport? = null,
+    onRefreshPid: () -> Unit = {},
     onToggleSave: () -> Unit,
     onOpenLink: () -> Unit,
     statusNotice: String? = null,
@@ -863,17 +876,157 @@ fun ArchiveRecordDetailModal(
             )
 
             Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = strings.persistentLink,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = record.persistentUrl,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            val effectiveStatus = pidHealthReport?.status ?: record.pidStatus
+            val effectiveScheme = pidHealthReport?.scheme ?: PidScheme.HTTP_URI
+            val qStrings = strings.quality
+            val isUnreachable = effectiveStatus == PidVerificationStatus.UNREACHABLE
+            val isRedirected = effectiveStatus == PidVerificationStatus.REDIRECTED
+            val isActive = effectiveStatus == PidVerificationStatus.ACTIVE
+            val isChecking = effectiveStatus == PidVerificationStatus.CHECKING
+
+            val pidCardBg = when {
+                isUnreachable -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                isRedirected -> HeritageGoldDark.copy(alpha = 0.12f)
+                isActive -> Color(0xFF1B5E20).copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = pidCardBg),
+                shape = RoundedCornerShape(12.dp),
+                border = CardDefaults.outlinedCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pid_health_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = strings.persistentLink,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isUnreachable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                Text(
+                                    text = effectiveScheme.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onRefreshPid,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_refresh_pid_health")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = qStrings.pidRefreshBtn,
+                                tint = if (isUnreachable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("pid_status_row_${effectiveStatus.name}")
+                    ) {
+                        when {
+                            isChecking -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            isActive -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF1B5E20), modifier = Modifier.size(18.dp))
+                            isRedirected -> Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = HeritageGoldDark, modifier = Modifier.size(18.dp))
+                            isUnreachable -> Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            else -> Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+
+                        val statusText = when (effectiveStatus) {
+                            PidVerificationStatus.CHECKING -> qStrings.pidStatusChecking
+                            PidVerificationStatus.ACTIVE -> qStrings.pidStatusActive
+                            PidVerificationStatus.REDIRECTED -> buildString {
+                                append(qStrings.pidStatusRedirected)
+                                pidHealthReport?.httpStatusCode?.let { append(" (HTTP $it)") }
+                            }
+                            PidVerificationStatus.UNREACHABLE -> buildString {
+                                append(qStrings.pidStatusUnreachable)
+                                pidHealthReport?.httpStatusCode?.let { append(" (HTTP $it)") }
+                            }
+                            PidVerificationStatus.UNKNOWN -> qStrings.pidStatusUnknown
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = when {
+                                isUnreachable -> MaterialTheme.colorScheme.error
+                                isActive -> Color(0xFF1B5E20)
+                                isRedirected -> HeritageGoldDark
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+
+                    if (isUnreachable) {
+                        Text(
+                            text = qStrings.pidUnreachableWarning,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.testTag("pid_unreachable_warning_text")
+                        )
+                        pidHealthReport?.failureReason?.takeIf { it.isNotBlank() }?.let { reason ->
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = record.pidIdentifier.ifBlank { record.persistentUrl },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (isRedirected && !pidHealthReport?.finalResolvedUrl.isNullOrBlank()) {
+                        Text(
+                            text = "${qStrings.pidRedirectTargetPrefix} ${pidHealthReport?.finalResolvedUrl}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    val verifiedTs = pidHealthReport?.verifiedAtEpochMillis ?: record.lastVerifiedEpochMillis
+                    if (verifiedTs != null && !isChecking) {
+                        val formattedTs = remember(verifiedTs) {
+                            SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.getDefault()).format(Date(verifiedTs))
+                        }
+                        Text(
+                            text = "${qStrings.pidLastCheckedPrefix} $formattedTs",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(

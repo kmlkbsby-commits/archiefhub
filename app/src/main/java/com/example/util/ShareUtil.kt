@@ -2,8 +2,51 @@ package com.example.util
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
 
 object ShareUtil {
+    fun shareExportFile(
+        context: Context,
+        fileName: String,
+        content: String,
+        mimeType: String,
+        subject: String,
+        languageCode: String = "nl"
+    ): Boolean {
+        val title = when (languageCode.lowercase()) {
+            "en" -> "Export / Share via"
+            "de" -> "Exportieren / Teilen über"
+            "fr" -> "Exporter / Partager via"
+            "es" -> "Exportar / Compartir vía"
+            else -> "Exporteren / Delen via"
+        }
+        return try {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val file = File(exportDir, safeName)
+            file.writeText(content, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun shareText(
         context: Context,
         subject: String,

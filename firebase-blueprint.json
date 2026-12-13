@@ -24,6 +24,8 @@
         "role": { "type": "string", "enum": ["MEMBER"] },
         "photoUrl": { "type": "string" },
         "rulesAccepted": { "type": "boolean" },
+        "acceptedTermsVersion": { "type": "string" },
+        "acceptedTermsAtEpochMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -103,6 +105,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetId", "contentType", "reason", "details", "topicTitle", "authorName", "reporterId", "status", "createdAt", "updatedAt"]
+    },
+    "ProfessionalEventLog": {
+      "title": "ProfessionalEventLog",
+      "description": "User-authored post-event professional notes, takeaways, and action items synced per UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventId": { "type": "string" },
+        "eventTitle": { "type": "string" },
+        "organizer": { "type": "string" },
+        "eventDateEpochMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "keyTakeaways": { "type": "string" },
+        "actionItems": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventId", "eventTitle", "organizer", "eventDateEpochMillis", "notes", "keyTakeaways", "actionItems", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -117,6 +137,10 @@
     "/users/{userId}/saved_items/{itemId}": {
       "schema": { "$ref": "#/entities/SavedArchiveItem" },
       "description": "Saved bookmarks for each authenticated user."
+    },
+    "/users/{userId}/event_logs/{eventId}": {
+      "schema": { "$ref": "#/entities/ProfessionalEventLog" },
+      "description": "Post-event professional log entries owned by each authenticated user."
     },
     "/topics/{topicId}": {
       "schema": { "$ref": "#/entities/ForumTopic" },

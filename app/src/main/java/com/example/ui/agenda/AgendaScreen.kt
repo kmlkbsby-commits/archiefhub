@@ -47,6 +47,8 @@ import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoCameraFront
+import com.example.data.model.EventLogEntry
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -104,6 +107,7 @@ import com.example.data.model.SpecialDayCategory
 import com.example.ui.components.AdaptiveText
 import com.example.ui.components.ArchiefToastBanner
 import com.example.ui.components.ArchiefWideDialog
+import com.example.ui.components.UgcTermsAcceptanceDialog
 import com.example.ui.components.adaptiveScroll
 import com.example.ui.components.mouseDragScroll
 import com.example.ui.components.searchKeyboardNavigation
@@ -132,6 +136,9 @@ fun AgendaScreen(
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
     val savedIds = remember(savedItems) { savedItems.map { it.id }.toSet() }
+    val eventLogs by viewModel.eventLogs.collectAsStateWithLifecycle()
+    val eventLogsById = remember(eventLogs) { eventLogs.associateBy { it.eventId } }
+    val firebaseUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
     val statusNotice by viewModel.statusNotice.collectAsStateWithLifecycle()
 
     val lang = preferences.selectedLanguageCode
@@ -161,6 +168,8 @@ fun AgendaScreen(
     var calendarViewMode by remember { mutableStateOf(CalendarViewMode.WEEKLY) }
     var searchEventQuery by remember { mutableStateOf("") }
     var viewingEventDetails by remember { mutableStateOf<EventItem?>(null) }
+    var showTermsForEventLog by remember { mutableStateOf(false) }
+    var pendingEventLogPayload by remember { mutableStateOf<Pair<EventItem, Triple<String, String, String>>?>(null) }
 
     BackHandler(enabled = calendarViewMode == CalendarViewMode.MONTHLY && viewingEventDetails == null) {
         calendarViewMode = CalendarViewMode.WEEKLY
@@ -404,7 +413,7 @@ fun AgendaScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("btn_today_jump")
                             ) {
                                 Text(
@@ -426,7 +435,7 @@ fun AgendaScreen(
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                             },
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clickable {
                                     calendarViewMode = if (calendarViewMode == CalendarViewMode.WEEKLY) {
                                         CalendarViewMode.MONTHLY
@@ -948,7 +957,7 @@ fun AgendaScreen(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clickable { selectedDate = null }
                                 .testTag("btn_reset_date_filter")
                         ) {
@@ -1030,9 +1039,16 @@ fun AgendaScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {
+                    val existingLog = eventLogsById[event.id]
+                    val hasLog = existingLog != null && (
+                        existingLog.notes.isNotBlank() ||
+                            existingLog.keyTakeaways.isNotBlank() ||
+                            existingLog.actionItems.isNotBlank()
+                        )
                     CalendarStyleEventCard(
                         event = event,
                         isSaved = isSaved,
+                        hasLog = hasLog,
                         languageCode = lang,
                         onToggleSave = { viewModel.toggleSaveEvent(event, isSaved) },
                         onViewDetails = {
@@ -1052,6 +1068,19 @@ fun AgendaScreen(
             event = event,
             languageCode = lang,
             statusNotice = statusNotice,
+            existingLog = eventLogsById[event.id],
+            isCloudSynced = firebaseUser != null,
+            onSaveLog = { notes, takeaways, actionItems ->
+                if (!preferences.hasAcceptedCurrentTerms) {
+                    pendingEventLogPayload = event to Triple(notes, takeaways, actionItems)
+                    showTermsForEventLog = true
+                } else {
+                    viewModel.saveEventLog(event, notes, takeaways, actionItems)
+                }
+            },
+            onDeleteLog = {
+                viewModel.deleteEventLog(event.id)
+            },
             onClose = { viewingEventDetails = null },
             onAddToCalendar = { launchAddToCalendar(event) },
             onShare = {
@@ -1070,6 +1099,26 @@ fun AgendaScreen(
             onOpenSource = { viewModel.openSecureLink(context, event.sourceUrl) }
         )
     }
+
+    if (showTermsForEventLog) {
+        UgcTermsAcceptanceDialog(
+            strings = strings,
+            isCurrentVersionAccepted = preferences.hasAcceptedCurrentTerms,
+            acceptedAtEpochMillis = preferences.acceptedTermsAtEpochMillis,
+            onConfirm = {
+                viewModel.acceptCommunityRules()
+                showTermsForEventLog = false
+                pendingEventLogPayload?.let { (evt, payload) ->
+                    viewModel.saveEventLog(evt, payload.first, payload.second, payload.third)
+                }
+                pendingEventLogPayload = null
+            },
+            onDismiss = {
+                showTermsForEventLog = false
+                pendingEventLogPayload = null
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1077,6 +1126,7 @@ fun AgendaScreen(
 fun CalendarStyleEventCard(
     event: EventItem,
     isSaved: Boolean,
+    hasLog: Boolean = false,
     languageCode: String = "nl",
     onToggleSave: () -> Unit,
     onViewDetails: () -> Unit,
@@ -1216,6 +1266,32 @@ fun CalendarStyleEventCard(
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+
+                            if (hasLog) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = HeritageGoldDark.copy(alpha = 0.16f),
+                                    modifier = Modifier.testTag("event_has_log_badge_${event.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.EditNote,
+                                            contentDescription = null,
+                                            tint = HeritageGoldDark,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = strings.quality.eventLogBadgeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                            color = HeritageGoldDark
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1418,6 +1494,10 @@ fun EventProgramModal(
     event: EventItem,
     languageCode: String = "nl",
     statusNotice: String? = null,
+    existingLog: EventLogEntry? = null,
+    isCloudSynced: Boolean = false,
+    onSaveLog: (notes: String, takeaways: String, actionItems: String) -> Unit = { _, _, _ -> },
+    onDeleteLog: () -> Unit = {},
     onClose: () -> Unit,
     onAddToCalendar: () -> Unit,
     onShare: () -> Unit,
@@ -1619,6 +1699,137 @@ fun EventProgramModal(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Professional Event Log (Mesleki Günlük)
+            val qStrings = strings.quality
+            var notesText by remember(event.id, existingLog?.notes) {
+                mutableStateOf(existingLog?.notes.orEmpty())
+            }
+            var takeawaysText by remember(event.id, existingLog?.keyTakeaways) {
+                mutableStateOf(existingLog?.keyTakeaways.orEmpty())
+            }
+            var actionItemsText by remember(event.id, existingLog?.actionItems) {
+                mutableStateOf(existingLog?.actionItems.orEmpty())
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)),
+                shape = RoundedCornerShape(12.dp),
+                border = CardDefaults.outlinedCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("event_professional_log_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EditNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = qStrings.eventLogSectionTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Text(
+                            text = if (isCloudSynced) qStrings.eventLogSyncCloudBadge else qStrings.eventLogSyncLocalBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notesText,
+                        onValueChange = { notesText = it },
+                        label = { Text(qStrings.eventLogNotesLabel, style = MaterialTheme.typography.labelSmall) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("event_log_notes_input")
+                    )
+
+                    OutlinedTextField(
+                        value = takeawaysText,
+                        onValueChange = { takeawaysText = it },
+                        label = { Text(qStrings.eventLogTakeawaysLabel, style = MaterialTheme.typography.labelSmall) },
+                        minLines = 1,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("event_log_takeaways_input")
+                    )
+
+                    OutlinedTextField(
+                        value = actionItemsText,
+                        onValueChange = { actionItemsText = it },
+                        label = { Text(qStrings.eventLogActionItemsLabel, style = MaterialTheme.typography.labelSmall) },
+                        minLines = 1,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("event_log_actions_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onSaveLog(notesText, takeawaysText, actionItemsText) },
+                            enabled = notesText.isNotBlank() || takeawaysText.isNotBlank() || actionItemsText.isNotBlank(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_save_event_log")
+                        ) {
+                            Text(qStrings.eventLogSaveBtn, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+
+                        if (existingLog != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    notesText = ""
+                                    takeawaysText = ""
+                                    actionItemsText = ""
+                                    onDeleteLog()
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_delete_event_log")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = qStrings.eventLogDeleteBtn, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "${strings.verifiedCheckPrefix} ${event.lastVerifiedDate}",
@@ -1733,7 +1944,7 @@ fun SpecialCalendarDayCard(
                     onClick = onOpenUrl,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("btn_special_day_source_${specialDay.id}")
                 ) {
                     Text(

@@ -23,6 +23,52 @@ data class LocationStrings(
     val settingsUnavailableNotice: String
 )
 
+data class QualityStrings(
+    // PID Verification
+    val pidStatusChecking: String,
+    val pidStatusActive: String,
+    val pidStatusRedirected: String,
+    val pidStatusUnreachable: String,
+    val pidStatusUnknown: String,
+    val pidUnreachableWarning: String,
+    val pidRefreshBtn: String,
+    val pidLastCheckedPrefix: String,
+    val pidRedirectTargetPrefix: String,
+    val pidSchemeLabelPrefix: String,
+    // OAI-PMH Harvester
+    val oaiHarvesterTitle: String,
+    val oaiAddEndpointBtn: String,
+    val oaiAddDialogTitle: String,
+    val oaiEndpointNameLabel: String,
+    val oaiEndpointUrlLabel: String,
+    val oaiValidateAndConnectBtn: String,
+    val oaiConnectingLabel: String,
+    val oaiEmptyRecords: String,
+    val oaiErrorPrefix: String,
+    val oaiLoadMoreBtn: String,
+    val oaiAllSetsLabel: String,
+    val oaiFormatLabel: String,
+    val oaiLiveBadge: String,
+    val oaiHarvestBtn: String,
+    // AI Refuse-or-Cite
+    val assistantRefusalMessage: String,
+    val assistantRefusalBadge: String,
+    val assistantRedirectHeader: String,
+    val assistantCitedBadge: String,
+    // Professional Event Log
+    val eventLogSectionTitle: String,
+    val eventLogNotesLabel: String,
+    val eventLogTakeawaysLabel: String,
+    val eventLogActionItemsLabel: String,
+    val eventLogSaveBtn: String,
+    val eventLogDeleteBtn: String,
+    val eventLogSavedNotice: String,
+    val eventLogDeletedNotice: String,
+    val eventLogSyncCloudBadge: String,
+    val eventLogSyncLocalBadge: String,
+    val eventLogBadgeLabel: String
+)
+
 data class LocalizedStrings(
     // Navigation & TopBar
     val navHome: String,
@@ -288,8 +334,31 @@ data class LocalizedStrings(
     val noBrowserErrorNotice: String,
     val linkCopiedNotice: String,
     val shareUnavailableNotice: String,
-    val location: LocationStrings
+    val location: LocationStrings,
+    val quality: QualityStrings
 ) {
+    val compliance: ComplianceStrings
+        get() = ComplianceStringsRegistry.get(
+            when (navHome) {
+                "Frontpage" -> "en"
+                "Startseite" -> "de"
+                "Accueil" -> "fr"
+                "Inicio" -> "es"
+                else -> "nl"
+            }
+        )
+
+    val focusFaq: FocusAndFaqStrings
+        get() = FocusAndFaqStringsRegistry.get(
+            when (navHome) {
+                "Frontpage" -> "en"
+                "Startseite" -> "de"
+                "Accueil" -> "fr"
+                "Inicio" -> "es"
+                else -> "nl"
+            }
+        )
+
     val locationDetectTitle: String get() = location.locationDetectTitle
     val locationDetectSubtitle: String get() = location.locationDetectSubtitle
     val detectRegionBtn: String get() = location.detectRegionBtn
@@ -366,7 +435,7 @@ object AppStrings {
         verifiedSourceBadge = "Geverifieerde bron",
         discoverTitle = "Ontdekken & Zoeken",
         discoverSubtitle = "Doorzoek geverifieerd vaknieuws, dossiers, archiefbronnen, vacatures & RHC's",
-        searchHintDiscover = "Zoek op titel, standaard, instelling of trefwoord…",
+        searchHintDiscover = "Zoek nieuws, dossiers of bronnen…",
         tabNews = "Vaknieuws",
         tabDossiers = "Themadossiers",
         tabCatalogs = "Archiefbronnen",
@@ -611,6 +680,47 @@ object AppStrings {
             locationDetectedNoticePrefix = "Regio gedetecteerd:",
             locationUnavailableNotice = "Kon geen recente locatie ophalen. Kies uw regio handmatig.",
             settingsUnavailableNotice = "Kan de apparaatinstellingen niet openen."
+        ),
+        quality = QualityStrings(
+            pidStatusChecking = "PID controleren…",
+            pidStatusActive = "PID Actief (HTTP 200)",
+            pidStatusRedirected = "PID Omgeleid",
+            pidStatusUnreachable = "PID Onbereikbaar",
+            pidStatusUnknown = "PID Niet gecontroleerd",
+            pidUnreachableWarning = "Deze persistente identifier (PID) reageert momenteel niet; de bron kan zijn verplaatst, afgesloten of verwijderd.",
+            pidRefreshBtn = "PID opnieuw controleren",
+            pidLastCheckedPrefix = "Laatst gecontroleerd:",
+            pidRedirectTargetPrefix = "Doel-URL na omleiding:",
+            pidSchemeLabelPrefix = "Schema:",
+            oaiHarvesterTitle = "Live OAI-PMH Harvester",
+            oaiAddEndpointBtn = "+ Eigen OAI-PMH",
+            oaiAddDialogTitle = "OAI-PMH eindpunt toevoegen",
+            oaiEndpointNameLabel = "Naam archief / portaal",
+            oaiEndpointUrlLabel = "OAI-PMH Basis-URL (bijv. https://...)",
+            oaiValidateAndConnectBtn = "Verifiëren & Verbinden (Identify)",
+            oaiConnectingLabel = "OAI-PMH records ophalen…",
+            oaiEmptyRecords = "Geen OAI-PMH records gevonden voor deze selectie.",
+            oaiErrorPrefix = "OAI-PMH fout:",
+            oaiLoadMoreBtn = "Meer laden (resumptionToken)",
+            oaiAllSetsLabel = "Alle sets",
+            oaiFormatLabel = "Formaat:",
+            oaiLiveBadge = "LIVE OAI-PMH",
+            oaiHarvestBtn = "Ophalen",
+            assistantRefusalMessage = "Deze informatie staat niet in de beschikbare gedocumenteerde bronnen. Raadpleeg een officiële archiefinstelling of standaardportaal voor geverifieerde gegevens.",
+            assistantRefusalBadge = "ONVOLDOENDE BRONNEN • REFUSE OR CITE",
+            assistantRedirectHeader = "Raadpleeg een officieel archiefportaal:",
+            assistantCitedBadge = "GEGROND & GECITEERD",
+            eventLogSectionTitle = "Professioneel Logboek (Notities na afloop)",
+            eventLogNotesLabel = "Persoonlijke notities & observaties",
+            eventLogTakeawaysLabel = "Belangrijkste leerpunten",
+            eventLogActionItemsLabel = "Vervolgacties voor eigen archief",
+            eventLogSaveBtn = "Logboek opslaan",
+            eventLogDeleteBtn = "Notitie wissen",
+            eventLogSavedNotice = "Professioneel logboek opgeslagen",
+            eventLogDeletedNotice = "Professioneel logboek gewist",
+            eventLogSyncCloudBadge = "Lokaal + Cloud gesynchroniseerd",
+            eventLogSyncLocalBadge = "Lokaal opgeslagen",
+            eventLogBadgeLabel = "Notitie"
         )
     )
 
@@ -657,7 +767,7 @@ object AppStrings {
         verifiedSourceBadge = "Verified source",
         discoverTitle = "Discover & Search",
         discoverSubtitle = "Search verified news, dossiers, archival portals, careers & heritage centers",
-        searchHintDiscover = "Search by title, standard, institution or keyword…",
+        searchHintDiscover = "Search news, dossiers or sources…",
         tabNews = "News",
         tabDossiers = "Dossiers",
         tabCatalogs = "Archive Sources",
@@ -902,6 +1012,47 @@ object AppStrings {
             locationDetectedNoticePrefix = "Region detected:",
             locationUnavailableNotice = "Could not retrieve a recent device location. Please choose manually.",
             settingsUnavailableNotice = "Unable to open system settings."
+        ),
+        quality = QualityStrings(
+            pidStatusChecking = "Checking PID…",
+            pidStatusActive = "PID Active (HTTP 200)",
+            pidStatusRedirected = "PID Redirected",
+            pidStatusUnreachable = "PID Unreachable",
+            pidStatusUnknown = "PID Unverified",
+            pidUnreachableWarning = "This persistent identifier (PID) is currently not responding; the resource may have been moved, restricted, or removed.",
+            pidRefreshBtn = "Re-verify PID",
+            pidLastCheckedPrefix = "Last verified:",
+            pidRedirectTargetPrefix = "Resolved target:",
+            pidSchemeLabelPrefix = "Scheme:",
+            oaiHarvesterTitle = "Live OAI-PMH Harvester",
+            oaiAddEndpointBtn = "+ Custom OAI-PMH",
+            oaiAddDialogTitle = "Add OAI-PMH Endpoint",
+            oaiEndpointNameLabel = "Repository name",
+            oaiEndpointUrlLabel = "OAI-PMH Base URL (e.g. https://...)",
+            oaiValidateAndConnectBtn = "Validate & Connect (Identify)",
+            oaiConnectingLabel = "Harvesting live OAI-PMH records…",
+            oaiEmptyRecords = "No OAI-PMH records matched this selection.",
+            oaiErrorPrefix = "OAI-PMH error:",
+            oaiLoadMoreBtn = "Load more (resumptionToken)",
+            oaiAllSetsLabel = "All sets",
+            oaiFormatLabel = "Format:",
+            oaiLiveBadge = "LIVE OAI-PMH",
+            oaiHarvestBtn = "Harvest",
+            assistantRefusalMessage = "This information is not contained in the available documented sources. Please consult an official archival institution or standard portal for verified facts.",
+            assistantRefusalBadge = "INSUFFICIENT EVIDENCE • REFUSE OR CITE",
+            assistantRedirectHeader = "Consult an official archival portal:",
+            assistantCitedBadge = "GROUNDED & CITED",
+            eventLogSectionTitle = "Professional Event Log",
+            eventLogNotesLabel = "Personal notes & observations",
+            eventLogTakeawaysLabel = "Key takeaways",
+            eventLogActionItemsLabel = "Follow-up action items",
+            eventLogSaveBtn = "Save log",
+            eventLogDeleteBtn = "Delete log",
+            eventLogSavedNotice = "Professional event log saved",
+            eventLogDeletedNotice = "Professional event log deleted",
+            eventLogSyncCloudBadge = "Local + Cloud synced",
+            eventLogSyncLocalBadge = "Saved locally",
+            eventLogBadgeLabel = "Log"
         )
     )
 
@@ -948,7 +1099,7 @@ object AppStrings {
         verifiedSourceBadge = "Verifizierte Quelle",
         discoverTitle = "Entdecken & Suchen",
         discoverSubtitle = "Verifizierte Nachrichten, Dossiers, Portale, Stellenangebote & Archive durchsuchen",
-        searchHintDiscover = "Nach Titel, Standard, Institution oder Stichwort suchen…",
+        searchHintDiscover = "News, Dossiers oder Quellen suchen…",
         tabNews = "Nachrichten",
         tabDossiers = "Dossiers",
         tabCatalogs = "Archivquellen",
@@ -1193,6 +1344,47 @@ object AppStrings {
             locationDetectedNoticePrefix = "Region erkannt:",
             locationUnavailableNotice = "Kein aktueller Standort verfügbar. Bitte manuell auswählen.",
             settingsUnavailableNotice = "Systemeinstellungen konnten nicht geöffnet werden."
+        ),
+        quality = QualityStrings(
+            pidStatusChecking = "PID wird geprüft…",
+            pidStatusActive = "PID Aktiv (HTTP 200)",
+            pidStatusRedirected = "PID Weitergeleitet",
+            pidStatusUnreachable = "PID Nicht erreichbar",
+            pidStatusUnknown = "PID Ungeprüft",
+            pidUnreachableWarning = "Dieser persistente Identifikator (PID) antwortet derzeit nicht; die Ressource wurde möglicherweise verschoben, gesperrt oder entfernt.",
+            pidRefreshBtn = "PID erneut prüfen",
+            pidLastCheckedPrefix = "Zuletzt geprüft:",
+            pidRedirectTargetPrefix = "Ziel-URL:",
+            pidSchemeLabelPrefix = "Schema:",
+            oaiHarvesterTitle = "Live-OAI-PMH-Harvester",
+            oaiAddEndpointBtn = "+ Eigener OAI-PMH",
+            oaiAddDialogTitle = "OAI-PMH-Endpunkt hinzufügen",
+            oaiEndpointNameLabel = "Name des Archivs",
+            oaiEndpointUrlLabel = "OAI-PMH-Basis-URL (z.B. https://...)",
+            oaiValidateAndConnectBtn = "Prüfen & Verbinden (Identify)",
+            oaiConnectingLabel = "OAI-PMH-Datensätze werden geladen…",
+            oaiEmptyRecords = "Keine OAI-PMH-Datensätze gefunden.",
+            oaiErrorPrefix = "OAI-PMH-Fehler:",
+            oaiLoadMoreBtn = "Mehr laden (resumptionToken)",
+            oaiAllSetsLabel = "Alle Sets",
+            oaiFormatLabel = "Format:",
+            oaiLiveBadge = "LIVE OAI-PMH",
+            oaiHarvestBtn = "Abrufen",
+            assistantRefusalMessage = "Diese Information ist in den vorliegenden dokumentierten Quellen nicht enthalten. Bitte wenden Sie sich für verifizierte Angaben an eine offizielle Archivinstitution.",
+            assistantRefusalBadge = "KEINE AUSREICHENDE QUELLE • REFUSE OR CITE",
+            assistantRedirectHeader = "Offizielles Archivportal konsultieren:",
+            assistantCitedBadge = "BELEGT & ZITIERT",
+            eventLogSectionTitle = "Fachliches Veranstaltungsprotokoll",
+            eventLogNotesLabel = "Persönliche Notizen & Beobachtungen",
+            eventLogTakeawaysLabel = "Zentrale Erkenntnisse",
+            eventLogActionItemsLabel = "Nächste Schritte für das eigene Archiv",
+            eventLogSaveBtn = "Protokoll speichern",
+            eventLogDeleteBtn = "Eintrag löschen",
+            eventLogSavedNotice = "Veranstaltungsprotokoll gespeichert",
+            eventLogDeletedNotice = "Veranstaltungsprotokoll gelöscht",
+            eventLogSyncCloudBadge = "Lokal + Cloud synchronisiert",
+            eventLogSyncLocalBadge = "Lokal gespeichert",
+            eventLogBadgeLabel = "Notiz"
         )
     )
 
@@ -1239,7 +1431,7 @@ object AppStrings {
         verifiedSourceBadge = "Source vérifiée",
         discoverTitle = "Explorer & Rechercher",
         discoverSubtitle = "Parcourir actualités vérifiées, dossiers, portails, emplois et centres d'archives",
-        searchHintDiscover = "Rechercher par titre, norme, institution ou mot-clé…",
+        searchHintDiscover = "Rechercher actualités ou sources…",
         tabNews = "Actualités",
         tabDossiers = "Dossiers",
         tabCatalogs = "Fonds d'archives",
@@ -1484,6 +1676,47 @@ object AppStrings {
             locationDetectedNoticePrefix = "Région détectée :",
             locationUnavailableNotice = "Impossible d'obtenir une position récente. Choisissez votre région manuellement.",
             settingsUnavailableNotice = "Impossible d'ouvrir les paramètres système."
+        ),
+        quality = QualityStrings(
+            pidStatusChecking = "Vérification du PID…",
+            pidStatusActive = "PID Actif (HTTP 200)",
+            pidStatusRedirected = "PID Redirigé",
+            pidStatusUnreachable = "PID Inaccessible",
+            pidStatusUnknown = "PID Non vérifié",
+            pidUnreachableWarning = "Cet identifiant pérenne (PID) ne répond pas actuellement ; la ressource a peut-être été déplacée, restreinte ou supprimée.",
+            pidRefreshBtn = "Revérifier le PID",
+            pidLastCheckedPrefix = "Dernière vérification :",
+            pidRedirectTargetPrefix = "Cible résolue :",
+            pidSchemeLabelPrefix = "Schéma :",
+            oaiHarvesterTitle = "Moissonneur OAI-PMH en direct",
+            oaiAddEndpointBtn = "+ OAI-PMH personnalisé",
+            oaiAddDialogTitle = "Ajouter un point d'accès OAI-PMH",
+            oaiEndpointNameLabel = "Nom du dépôt",
+            oaiEndpointUrlLabel = "URL de base OAI-PMH (ex. https://...)",
+            oaiValidateAndConnectBtn = "Valider et connecter (Identify)",
+            oaiConnectingLabel = "Moissonnage OAI-PMH en cours…",
+            oaiEmptyRecords = "Aucun enregistrement OAI-PMH trouvé.",
+            oaiErrorPrefix = "Erreur OAI-PMH :",
+            oaiLoadMoreBtn = "Charger plus (resumptionToken)",
+            oaiAllSetsLabel = "Tous les ensembles",
+            oaiFormatLabel = "Format :",
+            oaiLiveBadge = "OAI-PMH DIRECT",
+            oaiHarvestBtn = "Moissonner",
+            assistantRefusalMessage = "Cette information ne figure pas dans les sources documentées disponibles. Veuillez consulter une institution d'archives officielle pour des données vérifiées.",
+            assistantRefusalBadge = "SOURCES INSUFFISANTES • REFUSE OR CITE",
+            assistantRedirectHeader = "Consulter un portail officiel d'archives :",
+            assistantCitedBadge = "FONDÉ & CITÉ",
+            eventLogSectionTitle = "Journal professionnel de l'événement",
+            eventLogNotesLabel = "Notes et observations personnelles",
+            eventLogTakeawaysLabel = "Points clés retenus",
+            eventLogActionItemsLabel = "Actions de suivi",
+            eventLogSaveBtn = "Enregistrer le journal",
+            eventLogDeleteBtn = "Supprimer la note",
+            eventLogSavedNotice = "Journal professionnel enregistré",
+            eventLogDeletedNotice = "Journal professionnel supprimé",
+            eventLogSyncCloudBadge = "Local + Cloud synchronisé",
+            eventLogSyncLocalBadge = "Enregistré localement",
+            eventLogBadgeLabel = "Journal"
         )
     )
 
@@ -1530,7 +1763,7 @@ object AppStrings {
         verifiedSourceBadge = "Fuente verificada",
         discoverTitle = "Explorar & Buscar",
         discoverSubtitle = "Explora noticias verificadas, dosieres, portales, empleo y centros de archivo",
-        searchHintDiscover = "Buscar por título, norma, institución o palabra clave…",
+        searchHintDiscover = "Buscar noticias, dosieres o fuentes…",
         tabNews = "Noticias",
         tabDossiers = "Dosieres",
         tabCatalogs = "Fuentes de archivo",
@@ -1775,6 +2008,47 @@ object AppStrings {
             locationDetectedNoticePrefix = "Región detectada:",
             locationUnavailableNotice = "No se pudo obtener una ubicación reciente. Selecciónala manualmente.",
             settingsUnavailableNotice = "No se pudieron abrir los ajustes del sistema."
+        ),
+        quality = QualityStrings(
+            pidStatusChecking = "Verificando PID…",
+            pidStatusActive = "PID Activo (HTTP 200)",
+            pidStatusRedirected = "PID Redirigido",
+            pidStatusUnreachable = "PID Inaccesible",
+            pidStatusUnknown = "PID Sin verificar",
+            pidUnreachableWarning = "Este identificador persistente (PID) no responde en este momento; el recurso puede haber sido movido, restringido o eliminado.",
+            pidRefreshBtn = "Volver a verificar PID",
+            pidLastCheckedPrefix = "Última verificación:",
+            pidRedirectTargetPrefix = "Destino resuelto:",
+            pidSchemeLabelPrefix = "Esquema:",
+            oaiHarvesterTitle = "Recolector OAI-PMH en vivo",
+            oaiAddEndpointBtn = "+ OAI-PMH propio",
+            oaiAddDialogTitle = "Añadir punto OAI-PMH",
+            oaiEndpointNameLabel = "Nombre del archivo",
+            oaiEndpointUrlLabel = "URL base OAI-PMH (ej. https://...)",
+            oaiValidateAndConnectBtn = "Validar y conectar (Identify)",
+            oaiConnectingLabel = "Recopilando registros OAI-PMH…",
+            oaiEmptyRecords = "No se encontraron registros OAI-PMH.",
+            oaiErrorPrefix = "Error OAI-PMH:",
+            oaiLoadMoreBtn = "Cargar más (resumptionToken)",
+            oaiAllSetsLabel = "Todos los conjuntos",
+            oaiFormatLabel = "Formato:",
+            oaiLiveBadge = "OAI-PMH EN VIVO",
+            oaiHarvestBtn = "Recopilar",
+            assistantRefusalMessage = "Esta información no consta en las fuentes documentadas disponibles. Consulte una institución archivística oficial para obtener datos verificados.",
+            assistantRefusalBadge = "SIN EVIDENCIA SUFICIENTE • REFUSE OR CITE",
+            assistantRedirectHeader = "Consultar un portal archivístico oficial:",
+            assistantCitedBadge = "FUNDAMENTADO Y CITADO",
+            eventLogSectionTitle = "Registro profesional del evento",
+            eventLogNotesLabel = "Notas y observaciones personales",
+            eventLogTakeawaysLabel = "Conclusiones clave",
+            eventLogActionItemsLabel = "Acciones de seguimiento",
+            eventLogSaveBtn = "Guardar registro",
+            eventLogDeleteBtn = "Eliminar registro",
+            eventLogSavedNotice = "Registro profesional guardado",
+            eventLogDeletedNotice = "Registro profesional eliminado",
+            eventLogSyncCloudBadge = "Local + Nube sincronizado",
+            eventLogSyncLocalBadge = "Guardado localmente",
+            eventLogBadgeLabel = "Nota"
         )
     )
 }

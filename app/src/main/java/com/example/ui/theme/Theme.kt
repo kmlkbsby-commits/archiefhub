@@ -78,12 +78,3 @@ fun ArchiefHubTheme(
         content = content
     )
 }
-
-@Composable
-fun MyApplicationTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    ArchiefHubTheme(darkTheme = darkTheme, dynamicColor = dynamicColor, content = content)
-}

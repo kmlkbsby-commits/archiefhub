@@ -91,7 +91,7 @@ class ExampleRobolectricTest {
     @Test
     fun launchAdIsRemovedAndHomePartnerCardDismissible() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -104,6 +104,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("gelders_archief_launch_ad").assertDoesNotExist()
         composeTestRule.onNodeWithTag("btn_skip_ad_splash").assertDoesNotExist()
         composeTestRule.onNodeWithTag("home_search_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_screen_lazy_column")
+            .performScrollToNode(hasTestTag("home_gelders_archief_ad_card"))
         composeTestRule.onNodeWithTag("home_gelders_archief_ad_card").assertIsDisplayed()
 
         // Dismiss partner card on Home
@@ -117,7 +119,7 @@ class ExampleRobolectricTest {
     @Test
     fun languageSwitchUpdatesVisibleStrings() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -140,7 +142,7 @@ class ExampleRobolectricTest {
     @Test
     fun profileHidesPrelaunchChecklistAndAdminPanelWhenSignedOut() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -159,7 +161,7 @@ class ExampleRobolectricTest {
     @Test
     fun communityDisplaysGoogleSignInGateWhenSignedOut() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -175,7 +177,7 @@ class ExampleRobolectricTest {
     @Test
     fun agendaWeeklyAndMonthlyViewsAreMutuallyExclusive() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -201,7 +203,7 @@ class ExampleRobolectricTest {
     @Test
     fun profileBugReportDialogOpensAndSubmitsFeedback() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
 
         composeTestRule.setContent {
             ArchiefHubTheme {
@@ -252,7 +254,7 @@ class ExampleRobolectricTest {
     @Config(sdk = [36], qualifiers = "w360dp-h800dp-xhdpi")
     fun discoveryPillTabsAndStackedFiltersDoNotClipOnCompactScreen() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
         viewModel.setLanguage("de")
 
         composeTestRule.setContent {
@@ -275,11 +277,14 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // Search bar is full-width and category filter is stacked cleanly below it
+        // Search pill and category filter sit cleanly on the same row with matching 20dp outer margins
         val searchBounds = composeTestRule.onNodeWithTag("discovery_search_input").getUnclippedBoundsInRoot()
         val filterBounds = composeTestRule.onNodeWithTag("btn_news_category_filter").getUnclippedBoundsInRoot()
-        assertTrue("Search bar should span compact width", (searchBounds.right - searchBounds.left) >= 300.dp)
-        assertTrue("Filter chip must be stacked below search bar", filterBounds.top >= searchBounds.bottom)
+        assertTrue("Search pill should span substantial width", (searchBounds.right - searchBounds.left) >= 180.dp)
+        assertTrue("Search pill must meet 48dp height", (searchBounds.bottom - searchBounds.top) >= 48.dp)
+        assertTrue("Filter pill must sit on same row to the right of search", filterBounds.left >= searchBounds.right && filterBounds.right <= 360.dp)
+        assertTrue("Filter pill must meet 48dp height", (filterBounds.bottom - filterBounds.top) >= 48.dp)
+        assertTrue("Search and filter must align on the same horizontal row", kotlin.math.abs((searchBounds.top.value + searchBounds.bottom.value) - (filterBounds.top.value + filterBounds.bottom.value)) <= 8f)
 
         // Scroll pill tab strip to last tab ("Stellenangebote") and verify full visibility & click
         composeTestRule.onNodeWithTag("discovery_tab_row").performScrollToIndex(3)
@@ -624,7 +629,7 @@ class ExampleRobolectricTest {
     @Test
     fun stepByStepBackNavigationDismissesSubTabAndCalendarViewBeforeReturningHome() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val viewModel = ArchiefViewModel(app)
+        val viewModel = ArchiefViewModel.createForTest(app)
         var backDispatcher: OnBackPressedDispatcher? = null
 
         composeTestRule.setContent {
@@ -776,4 +781,210 @@ class ExampleRobolectricTest {
         assertEquals("FR", selectedCountry)
         assertFalse(nlStrings.locationPermissionDeniedBody.isBlank())
     }
+
+    @Test
+    fun archiveRecordModalDisplaysPidUnreachableWarningRedirectAndRefresh() {
+        val sampleRecord = com.example.data.model.ArchiveRecord(
+            id = "rec_pid_test",
+            title = "Resolutiën van de Staten-Generaal",
+            institution = "Nationaal Archief",
+            persistentUrl = "https://n2t.net/ark:/60537/bTest1",
+            datePeriod = "1648-1672",
+            collectionName = "1.01.02",
+            description = "Testbeschrijving van een archiefstuk met een persistente identifier.",
+            rightsStatement = "CC0 1.0",
+            rightsUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
+            catalogType = "Nationaal Archief",
+            pidIdentifier = "ark:/60537/bTest1"
+        )
+        var refreshCount = 0
+        var reportState by mutableStateOf(
+            com.example.domain.pid.PidHealthReport(
+                rawIdentifier = "ark:/60537/bTest1",
+                normalizedUrl = "https://n2t.net/ark:/60537/bTest1",
+                scheme = com.example.domain.pid.PidScheme.ARK,
+                status = com.example.domain.pid.PidVerificationStatus.UNREACHABLE,
+                httpStatusCode = 404,
+                failureReason = "HTTP 404"
+            )
+        )
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                com.example.ui.detail.ArchiveRecordDetailModal(
+                    record = sampleRecord,
+                    isSaved = false,
+                    languageCode = "nl",
+                    pidHealthReport = reportState,
+                    onRefreshPid = { refreshCount++ },
+                    onToggleSave = {},
+                    onOpenLink = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pid_health_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pid_status_row_UNREACHABLE").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pid_unreachable_warning_text").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_refresh_pid_health").performClick()
+        assertEquals(1, refreshCount)
+
+        reportState = reportState.copy(
+            status = com.example.domain.pid.PidVerificationStatus.REDIRECTED,
+            httpStatusCode = 200,
+            finalResolvedUrl = "https://www.nationaalarchief.nl/onderzoeken/archief/1.01.02",
+            failureReason = null
+        )
+        composeTestRule.waitForIdle()
+        val nlStrings = AppStrings.get("nl")
+        composeTestRule.onNodeWithTag("pid_status_row_REDIRECTED").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pid_unreachable_warning_text").assertDoesNotExist()
+        composeTestRule.onNodeWithText("${nlStrings.quality.pidRedirectTargetPrefix} https://www.nationaalarchief.nl/onderzoeken/archief/1.01.02", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun assistantBubbleDisplaysRefuseOrCiteWarningAndPortalRedirects() {
+        val nlStrings = AppStrings.get("nl")
+        val refusedMsg = com.example.data.model.AssistantMessage(
+            id = "msg_refused",
+            isUser = false,
+            text = nlStrings.quality.assistantRefusalMessage,
+            citations = emptyList(),
+            isUncertain = true,
+            redirectInstitutions = listOf(
+                com.example.data.model.Citation(
+                    title = "Nationaal Archief Kennisbank",
+                    institution = "Nationaal Archief",
+                    date = "Officieel portaal",
+                    url = "https://www.nationaalarchief.nl/"
+                )
+            )
+        )
+        var openedUrl = ""
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                com.example.ui.assistant.MessageBubble(
+                    message = refusedMsg,
+                    strings = nlStrings,
+                    showRatingControls = false,
+                    onRate = {},
+                    onOpenUrl = { openedUrl = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("assistant_refusal_badge_msg_refused").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("assistant_redirect_header_msg_refused").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nationaal Archief Kennisbank").performClick()
+        assertEquals("https://www.nationaalarchief.nl/", openedUrl)
+    }
+
+    @Test
+    fun eventProgramModalProfessionalLogSavesAndDeletesNotesAlongsideCalendarAction() {
+        val sampleEvent = EventItem(
+            id = "ev_log_ui",
+            title = "Symposium Informatiehuishouding",
+            organizer = "KVAN",
+            startTimestamp = 1793000000000L,
+            endTimestamp = 1793010000000L,
+            dateDisplay = "26 okt 2026",
+            timeDisplay = "10:00 - 16:00",
+            locationOrOnline = "Den Haag",
+            isOnline = false,
+            language = "nl",
+            price = "Gratis",
+            registrationDeadline = "2026-10-20",
+            sourceUrl = "https://www.kvan.nl/",
+            lastVerifiedDate = "Vandaag",
+            category = "Congres"
+        )
+        var savedNotes = ""
+        var savedTakeaways = ""
+        var savedActions = ""
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                EventProgramModal(
+                    event = sampleEvent,
+                    languageCode = "nl",
+                    existingLog = null,
+                    isCloudSynced = false,
+                    onSaveLog = { n, t, a ->
+                        savedNotes = n
+                        savedTakeaways = t
+                        savedActions = a
+                    },
+                    onClose = {},
+                    onAddToCalendar = {},
+                    onShare = {},
+                    onOpenSource = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val nlStrings = AppStrings.get("nl")
+        composeTestRule.onNodeWithText(nlStrings.inAgendaAction).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("event_professional_log_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("event_log_notes_input").performScrollTo().performTextInput("Notitie over OAIS")
+        composeTestRule.onNodeWithTag("event_log_takeaways_input").performScrollTo().performTextInput("MDTO toepassen")
+        composeTestRule.onNodeWithTag("event_log_actions_input").performScrollTo().performTextInput("Team bijpraten")
+        composeTestRule.onNodeWithTag("btn_save_event_log").performScrollTo().performClick()
+
+        assertEquals("Notitie over OAIS", savedNotes)
+        assertEquals("MDTO toepassen", savedTakeaways)
+        assertEquals("Team bijpraten", savedActions)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w412dp-h860dp-xhdpi")
+    fun discoveryTabsAndEdgesAlignCleanlyOnStandardPhone() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = ArchiefViewModel.createForTest(app)
+        viewModel.setLanguage("nl")
+
+        composeTestRule.setContent {
+            ArchiefHubTheme {
+                Box(modifier = Modifier.width(412.dp).height(860.dp)) {
+                    DiscoveryScreen(
+                        viewModel = viewModel,
+                        onOpenNewsDetail = {},
+                        onOpenDossierDetail = {}
+                    )
+                }
+            }
+        }
+        val nlStrings = AppStrings.get("nl")
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithText(nlStrings.tabNews).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // All 4 tabs (including Vacatures) must be completely visible inside 412dp without scrolling
+        val tab0Bounds = composeTestRule.onNodeWithTag("discovery_tab_0").getUnclippedBoundsInRoot()
+        val tab3Bounds = composeTestRule.onNodeWithTag("discovery_tab_3").getUnclippedBoundsInRoot()
+        composeTestRule.onNodeWithTag("discovery_tab_3").assertIsDisplayed()
+        assertTrue(
+            "Fourth tab (Vacatures) must fit cleanly inside 412dp viewport without cutoff (t0=$tab0Bounds, t3=$tab3Bounds)",
+            tab3Bounds.right <= 412.dp && (tab3Bounds.right - tab3Bounds.left) > 20.dp
+        )
+
+        // Search pill, filter pill, and news cards must align on the exact 20dp horizontal grid
+        val searchBounds = composeTestRule.onNodeWithTag("discovery_search_input").getUnclippedBoundsInRoot()
+        val filterBounds = composeTestRule.onNodeWithTag("btn_news_category_filter").getUnclippedBoundsInRoot()
+        assertTrue("Left edge of tab row and search pill must align (tab0=${tab0Bounds.left}, search=${searchBounds.left})", kotlin.math.abs(tab0Bounds.left.value - searchBounds.left.value) <= 2f)
+        assertTrue("Right edge of filter pill must align cleanly at 20dp margin (filter=${filterBounds.right})", filterBounds.right <= 394.dp && filterBounds.right >= 388.dp)
+
+        val firstNews = viewModel.newsItems.value.firstOrNull()
+        if (firstNews != null) {
+            val cardBounds = composeTestRule.onNodeWithTag("news_card_${firstNews.id}").getUnclippedBoundsInRoot()
+            assertTrue("News card left edge must match search pill left edge", kotlin.math.abs(cardBounds.left.value - searchBounds.left.value) <= 2f)
+            assertTrue("News card right edge must match filter pill right edge", kotlin.math.abs(cardBounds.right.value - filterBounds.right.value) <= 2f)
+        }
+    }
 }
+

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -14,15 +15,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.worker.scheduleNewsSync
 import com.example.ui.ArchiefHubApp
 import com.example.ui.theme.ArchiefHubTheme
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.ui.viewmodel.RoadmapViewModel
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import dagger.hilt.android.AndroidEntryPoint
 
 private const val APP_CHECK_TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
@@ -48,7 +50,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
-                Log.d(APP_CHECK_TAG, "App Check debug secret configured.")
             } else {
                 Log.w(APP_CHECK_TAG, "No debug token found in launch intent extra.")
             }
@@ -56,7 +57,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
-            Log.d(APP_CHECK_TAG, "DebugAppCheckProviderFactory installed.")
         } else {
             val resId = context.resources.getIdentifier(
                 RECAPTCHA_SITE_KEY_RES,
@@ -69,7 +69,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
-                    Log.d(APP_CHECK_TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     Log.e(APP_CHECK_TAG, "recaptcha_site_key resource string is blank.")
                 }
@@ -82,7 +81,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
     }
 }
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val viewModel: ArchiefViewModel by viewModels()
+    private val roadmapViewModel: RoadmapViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -93,11 +96,11 @@ class MainActivity : ComponentActivity() {
         scheduleNewsSync(this)
 
         setContent {
-            val viewModel: ArchiefViewModel = viewModel()
             val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
 
             LaunchedEffect(Unit) {
                 viewModel.attemptAutoSignIn(this@MainActivity)
+                viewModel.syncNewsSwrIfStale()
             }
 
             val isDark = when (preferences.isDarkMode) {
@@ -108,7 +111,10 @@ class MainActivity : ComponentActivity() {
 
             ArchiefHubTheme(darkTheme = isDark) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ArchiefHubApp(viewModel = viewModel)
+                    ArchiefHubApp(
+                        viewModel = viewModel,
+                        roadmapViewModel = roadmapViewModel
+                    )
                 }
             }
         }

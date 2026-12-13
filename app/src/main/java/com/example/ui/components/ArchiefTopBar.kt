@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
@@ -37,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,7 +46,9 @@ import com.example.R
 import com.example.data.model.AppLanguage
 import com.example.data.model.Country
 import com.example.ui.navigation.NavDestination
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.HeritageGold
+import com.example.ui.theme.HeritageGoldDark
 import com.example.util.AppStrings
 
 @Composable
@@ -66,7 +69,7 @@ fun ArchiefTopBar(
     val flag = Country.ALL.find { it.code.equals(countryCode, ignoreCase = true) }?.flag ?: "🌍"
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -77,7 +80,7 @@ fun ArchiefTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -85,7 +88,7 @@ fun ArchiefTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 6.dp)
+                        .padding(end = 4.dp)
                 ) {
                     if (onBack != null) {
                         IconButton(
@@ -100,37 +103,65 @@ fun ArchiefTopBar(
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                     } else {
                         Image(
                             painter = painterResource(id = R.drawable.img_archiefhub_emblem),
                             contentDescription = "ArchiefHub",
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(9.dp))
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
 
                     AdaptiveText(
                         text = title ?: "ArchiefHub",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = EditorialSerifFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp,
-                            lineHeight = 25.sp
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        minFontSize = 15.sp,
+                        maxLines = 1,
+                        minFontSize = 14.sp,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    if (currentDestination != NavDestination.ASSISTANT) {
+                        IconButton(
+                            onClick = onOpenAssistant,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("top_bar_assistant_button")
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isDarkMode) {
+                                    HeritageGold.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = strings.askQuestionFab,
+                                        tint = if (isDarkMode) HeritageGold else HeritageGoldDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier
@@ -186,8 +217,8 @@ fun ArchiefTopBar(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable { onOpenCountryPicker() }
@@ -198,7 +229,9 @@ fun ArchiefTopBar(
                                 text = "$flag ${countryCode.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -206,7 +239,7 @@ fun ArchiefTopBar(
             }
 
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
                 thickness = 1.dp
             )
         }

@@ -27,11 +27,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -39,10 +41,12 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,11 +54,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -81,10 +87,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.auth.findActivity
+import com.example.data.model.ForumReply
 import com.example.data.model.ForumTopic
+import com.example.domain.community.ForumFaqFormatter
+import com.example.domain.community.LinkedFaqRef
 import com.example.ui.components.ArchiefPillTabRow
 import com.example.ui.components.ArchiefToastBanner
 import com.example.ui.components.ArchiefWideDialog
+import com.example.ui.components.UgcTermsAcceptanceDialog
 import com.example.ui.components.adaptiveScroll
 import com.example.ui.components.keyboardScrollable
 import com.example.ui.components.mouseDragScroll
@@ -214,6 +224,7 @@ fun CommunityScreen(
     }
 
     var showRulesDialog by remember { mutableStateOf(false) }
+    var pendingCreateTopicAfterRules by remember { mutableStateOf(false) }
     var showNewTopicDialog by remember { mutableStateOf(false) }
     var reportingTopic by remember { mutableStateOf<ForumTopic?>(null) }
     var blockingTopic by remember { mutableStateOf<ForumTopic?>(null) }
@@ -250,7 +261,7 @@ fun CommunityScreen(
                 rowTag = "community_channel_row"
             )
 
-            if (!preferences.communityRulesAccepted) {
+            if (!preferences.hasAcceptedCurrentTerms) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier
@@ -283,8 +294,13 @@ fun CommunityScreen(
                             )
                         }
                         TextButton(
-                            onClick = { showRulesDialog = true },
-                            modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                            onClick = {
+                                pendingCreateTopicAfterRules = false
+                                showRulesDialog = true
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_open_rules_banner")
                         ) {
                             Text(
                                 text = strings.acceptRulesBtn,
@@ -372,7 +388,8 @@ fun CommunityScreen(
                         Spacer(modifier = Modifier.height(18.dp))
                         Button(
                             onClick = {
-                                if (!preferences.communityRulesAccepted) {
+                                if (!preferences.hasAcceptedCurrentTerms) {
+                                    pendingCreateTopicAfterRules = true
                                     showRulesDialog = true
                                 } else {
                                     showNewTopicDialog = true
@@ -410,7 +427,8 @@ fun CommunityScreen(
                             onToggleBookmark = { viewModel.toggleBookmarkTopic(topic.id) },
                             onClick = { viewModel.selectForumTopic(topic) },
                             onReport = { reportingTopic = topic },
-                            onBlock = { blockingTopic = topic }
+                            onBlock = { blockingTopic = topic },
+                            onOpenFaqLink = { url -> viewModel.openSecureLink(context, url) }
                         )
                     }
 
@@ -423,7 +441,8 @@ fun CommunityScreen(
 
         FloatingActionButton(
             onClick = {
-                if (!preferences.communityRulesAccepted) {
+                if (!preferences.hasAcceptedCurrentTerms) {
+                    pendingCreateTopicAfterRules = true
                     showRulesDialog = true
                 } else {
                     showNewTopicDialog = true
@@ -441,62 +460,23 @@ fun CommunityScreen(
     }
 
     if (showRulesDialog) {
-        ArchiefWideDialog(
-            onDismissRequest = { showRulesDialog = false },
-            maxWidth = 520.dp,
-            header = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.rulesModalTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                    IconButton(
-                        onClick = { showRulesDialog = false },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
-                    }
+        UgcTermsAcceptanceDialog(
+            strings = strings,
+            isCurrentVersionAccepted = preferences.hasAcceptedCurrentTerms,
+            acceptedAtEpochMillis = preferences.acceptedTermsAtEpochMillis,
+            onConfirm = {
+                viewModel.acceptCommunityRules()
+                showRulesDialog = false
+                if (pendingCreateTopicAfterRules) {
+                    pendingCreateTopicAfterRules = false
+                    showNewTopicDialog = true
                 }
             },
-            actions = {
-                TextButton(
-                    onClick = { showRulesDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(strings.cancel)
-                }
-                Button(
-                    onClick = {
-                        viewModel.acceptCommunityRules()
-                        showRulesDialog = false
-                        showNewTopicDialog = true
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("btn_accept_rules")
-                ) {
-                    Text(strings.confirm)
-                }
+            onDismiss = {
+                pendingCreateTopicAfterRules = false
+                showRulesDialog = false
             }
-        ) {
-            Text(
-                text = strings.rulesModalBody,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            )
-        }
+        )
     }
 
     if (showNewTopicDialog) {
@@ -510,9 +490,18 @@ fun CommunityScreen(
             )
         }
         var newAuthorOrg by remember { mutableStateOf("") }
+        var attachedFaqs by remember { mutableStateOf<List<LinkedFaqRef>>(emptyList()) }
+        val liveFaqSuggestions by viewModel.liveFaqSuggestions.collectAsStateWithLifecycle()
+
+        LaunchedEffect(newTitle, newContent) {
+            viewModel.updateTopicComposerFaqSuggestions(newTitle, newContent)
+        }
 
         ArchiefWideDialog(
-            onDismissRequest = { showNewTopicDialog = false },
+            onDismissRequest = {
+                viewModel.clearTopicComposerFaqSuggestions()
+                showNewTopicDialog = false
+            },
             header = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -525,7 +514,10 @@ fun CommunityScreen(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { showNewTopicDialog = false },
+                        onClick = {
+                            viewModel.clearTopicComposerFaqSuggestions()
+                            showNewTopicDialog = false
+                        },
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
@@ -534,7 +526,10 @@ fun CommunityScreen(
             },
             actions = {
                 TextButton(
-                    onClick = { showNewTopicDialog = false },
+                    onClick = {
+                        viewModel.clearTopicComposerFaqSuggestions()
+                        showNewTopicDialog = false
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Text(strings.cancel)
@@ -544,7 +539,14 @@ fun CommunityScreen(
                         if (newTitle.isNotBlank() && newContent.isNotBlank()) {
                             val cleanAuthor = newAuthorName.trim().ifBlank { "ArchiefHub Member" }
                             val cleanOrg = newAuthorOrg.trim().ifBlank { "Community" }
-                            viewModel.createTopic(newTitle, newContent, cleanAuthor, cleanOrg)
+                            viewModel.createTopic(
+                                title = newTitle,
+                                content = newContent,
+                                authorName = cleanAuthor,
+                                authorInstitution = cleanOrg,
+                                linkedFaqs = attachedFaqs
+                            )
+                            viewModel.clearTopicComposerFaqSuggestions()
                             showNewTopicDialog = false
                         }
                     },
@@ -582,6 +584,126 @@ fun CommunityScreen(
                         .padding(bottom = 8.dp)
                         .testTag("input_topic_content")
                 )
+
+                if (liveFaqSuggestions.isNotEmpty()) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                        ),
+                        border = CardDefaults.outlinedCardBorder(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .testTag("community_faq_suggestions_box")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.focusFaq.faqSuggestionsTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = strings.focusFaq.faqSuggestionsSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            liveFaqSuggestions.forEach { suggestion ->
+                                val isAttached = attachedFaqs.any { it.documentId == suggestion.documentId }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("faq_suggestion_card_${suggestion.documentId}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${suggestion.title} • ${suggestion.sectionHeading}",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = suggestion.institution,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = HeritageGoldDark
+                                        )
+                                        Text(
+                                            text = suggestion.snippet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = isAttached,
+                                                onClick = {
+                                                    attachedFaqs = if (isAttached) {
+                                                        attachedFaqs.filterNot { it.documentId == suggestion.documentId }
+                                                    } else {
+                                                        (attachedFaqs + suggestion.toLinkedRef()).distinctBy { it.documentId }
+                                                    }
+                                                },
+                                                leadingIcon = if (isAttached) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                } else null,
+                                                label = {
+                                                    Text(
+                                                        text = if (isAttached) strings.focusFaq.faqAttachedBadge else strings.focusFaq.faqAttachBtn,
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("btn_attach_faq_${suggestion.documentId}")
+                                            )
+                                            OutlinedButton(
+                                                onClick = { viewModel.openSecureLink(context, suggestion.sourceUrl) },
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("btn_open_faq_suggestion_${suggestion.documentId}")
+                                            ) {
+                                                Text(strings.focusFaq.faqOpenStandardBtn, style = MaterialTheme.typography.labelMedium)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = newAuthorName,
                     onValueChange = { newAuthorName = it },
@@ -763,10 +885,17 @@ fun TopicCard(
     onToggleBookmark: () -> Unit,
     onClick: () -> Unit,
     onReport: () -> Unit,
-    onBlock: () -> Unit
+    onBlock: () -> Unit,
+    onOpenFaqLink: (String) -> Unit = {}
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val displayLikes = topic.likesCount + (if (isLiked) 1 else 0)
+    val parsedBody = remember(topic.id, topic.content) {
+        ForumFaqFormatter.parseContentAndRefs(topic.content)
+    }
+    val linkedFaqs = remember(topic.linkedFaqRefs, parsedBody.refs) {
+        (topic.linkedFaqRefs + parsedBody.refs).distinctBy { it.documentId }
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -860,7 +989,7 @@ fun TopicCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = topic.content,
+                text = parsedBody.cleanContent,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 16.sp,
                     lineHeight = 24.sp
@@ -868,6 +997,38 @@ fun TopicCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3
             )
+
+            if (linkedFaqs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    linkedFaqs.forEach { ref ->
+                        AssistChip(
+                            onClick = { onOpenFaqLink(ref.sourceUrl) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = ref.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("topic_faq_chip_${ref.documentId}")
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
@@ -965,6 +1126,28 @@ fun TopicDetailModal(
     val statusNotice by viewModel.statusNotice.collectAsStateWithLifecycle()
     var replyText by remember { mutableStateOf("") }
 
+    var topicMenuExpanded by remember { mutableStateOf(false) }
+    var reportingTopicInModal by remember { mutableStateOf(false) }
+    var blockingTopicAuthorInModal by remember { mutableStateOf(false) }
+    var reportingReply by remember { mutableStateOf<ForumReply?>(null) }
+    var blockingReplyAuthor by remember { mutableStateOf<ForumReply?>(null) }
+    var showTermsDialogInModal by remember { mutableStateOf(false) }
+    var pendingReplySubmit by remember { mutableStateOf(false) }
+
+    fun submitCurrentReply() {
+        val cleanReply = replyText.trim()
+        if (cleanReply.isEmpty()) return
+        val displayAuthor = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: preferences.userName?.takeIf { it.isNotBlank() }
+            ?: "ArchiefHub Member"
+        viewModel.addReplyToSelectedTopic(
+            content = cleanReply,
+            authorName = displayAuthor,
+            authorInstitution = "Community"
+        )
+        replyText = ""
+    }
+
     ArchiefWideDialog(
         onDismissRequest = onClose,
         topBanner = {
@@ -988,11 +1171,49 @@ fun TopicDetailModal(
                         color = HeritageGoldDark,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(
+                                onClick = { topicMenuExpanded = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("btn_topic_modal_options")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = strings.reportTopicAction
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = topicMenuExpanded,
+                                onDismissRequest = { topicMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.reportTopicAction) },
+                                    leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    modifier = Modifier.testTag("menu_modal_report_topic"),
+                                    onClick = {
+                                        topicMenuExpanded = false
+                                        reportingTopicInModal = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.blockUserAction) },
+                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    modifier = Modifier.testTag("menu_modal_block_topic_author"),
+                                    onClick = {
+                                        topicMenuExpanded = false
+                                        blockingTopicAuthorInModal = true
+                                    }
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -1020,6 +1241,12 @@ fun TopicDetailModal(
                 .fillMaxWidth()
                 .weight(1f, fill = false)
         ) {
+            val modalParsedBody = remember(topic.id, topic.content) {
+                ForumFaqFormatter.parseContentAndRefs(topic.content)
+            }
+            val modalLinkedFaqs = remember(topic.linkedFaqRefs, modalParsedBody.refs) {
+                (topic.linkedFaqRefs + modalParsedBody.refs).distinctBy { it.documentId }
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(10.dp),
@@ -1033,10 +1260,47 @@ fun TopicDetailModal(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = topic.content,
+                        text = modalParsedBody.cleanContent,
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    if (modalLinkedFaqs.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = strings.focusFaq.faqLinkedRefsHeader,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            modalLinkedFaqs.forEach { ref ->
+                                AssistChip(
+                                    onClick = { viewModel.openSecureLink(context, ref.sourceUrl) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.MenuBook,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = ref.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("modal_faq_chip_${ref.documentId}")
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1071,18 +1335,65 @@ fun TopicDetailModal(
                     }
                 } else {
                     items(replies, key = { it.id }) { rep ->
+                        var replyMenuExpanded by remember(rep.id) { mutableStateOf(false) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = CardDefaults.outlinedCardBorder(),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reply_card_${rep.id}")
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "${rep.authorName} (${rep.authorInstitution}) • ${rep.timestamp}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${rep.authorName} (${rep.authorInstitution}) • ${rep.timestamp}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box {
+                                        IconButton(
+                                            onClick = { replyMenuExpanded = true },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("btn_reply_options_${rep.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = strings.compliance.reportReplyAction,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = replyMenuExpanded,
+                                            onDismissRequest = { replyMenuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(strings.compliance.reportReplyAction) },
+                                                leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                modifier = Modifier.testTag("menu_report_reply_${rep.id}"),
+                                                onClick = {
+                                                    replyMenuExpanded = false
+                                                    reportingReply = rep
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(strings.blockUserAction) },
+                                                leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                modifier = Modifier.testTag("menu_block_reply_${rep.id}"),
+                                                onClick = {
+                                                    replyMenuExpanded = false
+                                                    blockingReplyAuthor = rep
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = rep.content,
@@ -1144,15 +1455,12 @@ fun TopicDetailModal(
                     IconButton(
                         onClick = {
                             if (replyText.isNotBlank()) {
-                                val displayAuthor = firebaseUser?.displayName?.takeIf { it.isNotBlank() }
-                                    ?: preferences.userName?.takeIf { it.isNotBlank() }
-                                    ?: "ArchiefHub Member"
-                                viewModel.addReplyToSelectedTopic(
-                                    content = replyText,
-                                    authorName = displayAuthor,
-                                    authorInstitution = "Community"
-                                )
-                                replyText = ""
+                                if (!preferences.hasAcceptedCurrentTerms) {
+                                    pendingReplySubmit = true
+                                    showTermsDialogInModal = true
+                                } else {
+                                    submitCurrentReply()
+                                }
                             }
                         },
                         enabled = replyText.isNotBlank(),
@@ -1167,6 +1475,200 @@ fun TopicDetailModal(
                     }
                 }
             }
+        }
+    }
+
+    if (showTermsDialogInModal) {
+        UgcTermsAcceptanceDialog(
+            strings = strings,
+            isCurrentVersionAccepted = preferences.hasAcceptedCurrentTerms,
+            acceptedAtEpochMillis = preferences.acceptedTermsAtEpochMillis,
+            onConfirm = {
+                viewModel.acceptCommunityRules()
+                showTermsDialogInModal = false
+                if (pendingReplySubmit) {
+                    pendingReplySubmit = false
+                    submitCurrentReply()
+                }
+            },
+            onDismiss = {
+                pendingReplySubmit = false
+                showTermsDialogInModal = false
+            }
+        )
+    }
+
+    if (reportingTopicInModal || reportingReply != null) {
+        val reasons = strings.reportReasons
+        var selectedReason by remember(reportingTopicInModal, reportingReply?.id) { mutableStateOf(reasons.first()) }
+        var extraDetails by remember(reportingTopicInModal, reportingReply?.id) { mutableStateOf("") }
+        val targetReply = reportingReply
+
+        ArchiefWideDialog(
+            onDismissRequest = {
+                reportingTopicInModal = false
+                reportingReply = null
+            },
+            modifier = Modifier.testTag("modal_report_dialog"),
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.reportModalTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            reportingTopicInModal = false
+                            reportingReply = null
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
+                }
+            },
+            actions = {
+                TextButton(
+                    onClick = {
+                        reportingTopicInModal = false
+                        reportingReply = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
+                Button(
+                    onClick = {
+                        val fullReason = if (extraDetails.isNotBlank()) {
+                            "$selectedReason: ${extraDetails.trim()}"
+                        } else {
+                            selectedReason
+                        }
+                        if (targetReply != null) {
+                            viewModel.reportContent(
+                                targetId = targetReply.id,
+                                contentType = "FORUM_REPLY",
+                                reason = fullReason,
+                                topicTitle = topic.title,
+                                authorName = targetReply.authorName
+                            )
+                        } else {
+                            viewModel.reportContent(
+                                targetId = topic.id,
+                                contentType = "FORUM_TOPIC",
+                                reason = fullReason,
+                                topicTitle = topic.title,
+                                authorName = topic.authorName
+                            )
+                        }
+                        reportingTopicInModal = false
+                        reportingReply = null
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_confirm_report")
+                ) {
+                    Text(strings.submitReportBtn)
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                reasons.forEach { reason ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { selectedReason = reason }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(selected = selectedReason == reason, onClick = { selectedReason = reason })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = reason, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                }
+                OutlinedTextField(
+                    value = extraDetails,
+                    onValueChange = { extraDetails = it },
+                    label = { Text(strings.reportDetailsHint) },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    if (blockingTopicAuthorInModal || blockingReplyAuthor != null) {
+        val targetUid = blockingReplyAuthor?.authorId ?: topic.authorId
+        val targetName = blockingReplyAuthor?.authorName ?: topic.authorName
+        ArchiefWideDialog(
+            onDismissRequest = {
+                blockingTopicAuthorInModal = false
+                blockingReplyAuthor = null
+            },
+            maxWidth = 500.dp,
+            modifier = Modifier.testTag("modal_block_dialog"),
+            header = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.blockConfirmTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            blockingTopicAuthorInModal = false
+                            blockingReplyAuthor = null
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
+                    }
+                }
+            },
+            actions = {
+                TextButton(
+                    onClick = {
+                        blockingTopicAuthorInModal = false
+                        blockingReplyAuthor = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
+                Button(
+                    onClick = {
+                        viewModel.blockUser(targetUid, targetName)
+                        blockingTopicAuthorInModal = false
+                        blockingReplyAuthor = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("btn_confirm_block")
+                ) {
+                    Text(strings.confirmBlockBtn)
+                }
+            }
+        ) {
+            Text(
+                text = "$targetName — ${strings.blockConfirmBody}",
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }

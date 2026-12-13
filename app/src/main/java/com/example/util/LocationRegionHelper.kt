@@ -120,6 +120,14 @@ object LocationRegionHelper {
         return mapAddressToRegion(address.countryCode, address.adminArea, address.locality)
     }
 
+    suspend fun getCurrentCoordinate(context: Context): Pair<Double, Double>? {
+        if (!hasCoarseLocationPermission(context) || !isDeviceLocationEnabled(context)) {
+            return null
+        }
+        val location = getBestCoarseLocation(context) ?: return null
+        return location.latitude to location.longitude
+    }
+
     fun mapAddressToRegion(
         isoCountryCode: String?,
         adminArea: String?,

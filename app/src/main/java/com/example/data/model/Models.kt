@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import com.example.domain.community.LinkedFaqRef
+import com.example.domain.pid.PidVerificationStatus
 import com.example.util.LocalizedDateFormatter
 import java.time.Instant
 import java.time.LocalDate
@@ -112,7 +114,6 @@ data class NewsItem(
     val rights: String,
     val verificationDate: String,
     val readTimeMinutes: Int = 3,
-    val isDemo: Boolean = false,
     val publishedEpochMillis: Long = System.currentTimeMillis()
 )
 
@@ -215,7 +216,12 @@ data class ArchiveRecord(
     val description: String,
     val rightsStatement: String,
     val rightsUrl: String,
-    val catalogType: String
+    val catalogType: String,
+    val pidIdentifier: String = persistentUrl,
+    val oaiIdentifier: String? = null,
+    val sourceEndpointName: String? = null,
+    val pidStatus: PidVerificationStatus = PidVerificationStatus.UNKNOWN,
+    val lastVerifiedEpochMillis: Long? = null
 )
 
 data class ForumTopic(
@@ -228,9 +234,9 @@ data class ForumTopic(
     val timestamp: String,
     val repliesCount: Int = 0,
     val likesCount: Int = 0,
-    val isDemo: Boolean = false,
     val isPinned: Boolean = false,
-    val authorId: String = "author_1"
+    val authorId: String = "author_1",
+    val linkedFaqRefs: List<LinkedFaqRef> = emptyList()
 )
 
 data class ForumReply(
@@ -257,7 +263,19 @@ data class AssistantMessage(
     val citations: List<Citation> = emptyList(),
     val rating: String = "NONE",
     val isUncertain: Boolean = false,
+    val redirectInstitutions: List<Citation> = emptyList(),
     val timestamp: Long = System.currentTimeMillis()
+)
+
+data class EventLogEntry(
+    val eventId: String,
+    val eventTitle: String,
+    val organizer: String = "",
+    val eventDateEpochMillis: Long = 0L,
+    val notes: String = "",
+    val keyTakeaways: String = "",
+    val actionItems: String = "",
+    val updatedAtEpochMillis: Long = System.currentTimeMillis()
 )
 
 data class UserPreferences(
@@ -266,25 +284,38 @@ data class UserPreferences(
     val isDarkMode: Boolean? = null,
     val quietHoursEnabled: Boolean = true,
     val communityRulesAccepted: Boolean = false,
+    val acceptedTermsVersion: String? = null,
+    val acceptedTermsAtEpochMillis: Long? = null,
     val isGoogleSignedIn: Boolean = false,
     val userEmail: String? = null,
     val userName: String? = null,
     val location: String = selectedCountryCode,
     val language: String = selectedLanguageCode,
-    val hasRequestedLocationPermission: Boolean = false
+    val hasRequestedLocationPermission: Boolean = false,
+    val focusModeEnabled: Boolean = false,
+    val focusTopics: Set<String> = emptySet()
 ) {
+    val hasAcceptedCurrentTerms: Boolean
+        get() = communityRulesAccepted &&
+            acceptedTermsVersion == com.example.domain.compliance.TermsOfServicePolicy.CURRENT_VERSION &&
+            (acceptedTermsAtEpochMillis ?: 0L) > 0L
+
     constructor(location: String, language: String) : this(
         selectedCountryCode = location,
         selectedLanguageCode = language,
         isDarkMode = null,
         quietHoursEnabled = true,
         communityRulesAccepted = false,
+        acceptedTermsVersion = null,
+        acceptedTermsAtEpochMillis = null,
         isGoogleSignedIn = false,
         userEmail = null,
         userName = null,
         location = location,
         language = language,
-        hasRequestedLocationPermission = false
+        hasRequestedLocationPermission = false,
+        focusModeEnabled = false,
+        focusTopics = emptySet()
     )
 }
 

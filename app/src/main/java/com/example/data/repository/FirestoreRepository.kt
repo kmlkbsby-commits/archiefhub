@@ -3,8 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.R
+import com.example.data.local.EventLogEntity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.ArchivalUser
+import com.example.data.model.FirestoreEventLog
 import com.example.data.model.FirestoreReply
 import com.example.data.model.FirestoreReport
 import com.example.data.model.FirestoreSavedItem
@@ -16,9 +18,13 @@ import com.example.data.model.ReportedTopic
 import com.example.data.model.normalizeFirestoreSavedItemType
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
+import com.example.domain.compliance.TermsAcceptanceRecord
+import com.example.domain.compliance.TermsOfServicePolicy
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -76,7 +82,24 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun ensureUserProfile(institution: String = "ArchiefHub Community"): Result<Boolean> {
+    data class CloudUserExportData(
+        val userProfile: FirestoreUser?,
+        val savedItems: List<FirestoreSavedItem>,
+        val eventLogs: List<FirestoreEventLog>,
+        val topics: List<FirestoreTopic>,
+        val replies: List<FirestoreReply>,
+        val reports: List<FirestoreReport>
+    )
+
+    sealed interface CloudDeletionOutcome {
+        data object Deleted : CloudDeletionOutcome
+        data class RequiresReauth(val cause: Exception) : CloudDeletionOutcome
+        data class Failed(val cause: Throwable) : CloudDeletionOutcome
+    }
+
+    suspend fun ensureUserProfile(
+        institution: String = "ArchiefHub Community"
+    ): Result<TermsAcceptanceRecord> {
         val user = auth.currentUser
             ?: return Result.failure(IllegalStateException("Unauthenticated"))
         val uid = user.uid
@@ -105,7 +128,15 @@ class FirestoreRepository(
                 }
                 docRef.update(updates).await()
                 val rulesAccepted = existing.getBoolean("rulesAccepted") ?: false
-                Result.success(rulesAccepted)
+                val version = existing.getString("acceptedTermsVersion")
+                val acceptedAt = existing.getLong("acceptedTermsAtEpochMillis")
+                Result.success(
+                    TermsAcceptanceRecord(
+                        accepted = rulesAccepted,
+                        acceptedVersion = version,
+                        acceptedAtEpochMillis = acceptedAt
+                    )
+                )
             } else {
                 val payload = buildMap<String, Any> {
                     put("userId", uid)
@@ -121,7 +152,7 @@ class FirestoreRepository(
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
                 docRef.set(payload).await()
-                Result.success(false)
+                Result.success(TermsAcceptanceRecord(accepted = false))
             }
         } catch (e: CancellationException) {
             throw e
@@ -131,7 +162,11 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun updateCommunityRulesAccepted(accepted: Boolean): Result<Unit> {
+    suspend fun updateCommunityRulesAccepted(
+        accepted: Boolean,
+        version: String = TermsOfServicePolicy.CURRENT_VERSION,
+        acceptedAtEpochMillis: Long = System.currentTimeMillis()
+    ): Result<Unit> {
         val user = auth.currentUser
             ?: return Result.failure(IllegalStateException("Sign in required"))
         val docRef = db.collection("users").document(user.uid)
@@ -140,18 +175,89 @@ class FirestoreRepository(
             if (!docRef.get().await().exists()) {
                 ensureUserProfile()
             }
-            docRef.update(
+            val updates = if (accepted) {
                 mapOf(
-                    "rulesAccepted" to accepted,
+                    "rulesAccepted" to true,
+                    "acceptedTermsVersion" to version.take(32),
+                    "acceptedTermsAtEpochMillis" to acceptedAtEpochMillis.coerceAtLeast(1L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            } else {
+                mapOf(
+                    "rulesAccepted" to false,
+                    "acceptedTermsVersion" to FieldValue.delete(),
+                    "acceptedTermsAtEpochMillis" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun fetchUserOwnDataForExport(): Result<CloudUserExportData> {
+        val user = auth.currentUser
+            ?: return Result.failure(IllegalStateException("Sign in required"))
+        val uid = user.uid
+        return try {
+            val userDoc = db.collection("users").document(uid)
+            val profile = userDoc.get().await().toObject(FirestoreUser::class.java)
+            val savedItems = userDoc.collection("saved_items").get().await()
+                .toObjects(FirestoreSavedItem::class.java, ServerTimestampBehavior.ESTIMATE)
+            val eventLogs = userDoc.collection("event_logs").get().await()
+                .toObjects(FirestoreEventLog::class.java, ServerTimestampBehavior.ESTIMATE)
+            val topics = db.collection("topics")
+                .whereEqualTo("authorId", uid)
+                .get()
+                .await()
+                .toObjects(FirestoreTopic::class.java, ServerTimestampBehavior.ESTIMATE)
+            val replies = try {
+                db.collectionGroup("replies")
+                    .whereEqualTo("authorId", uid)
+                    .get()
+                    .await()
+                    .toObjects(FirestoreReply::class.java, ServerTimestampBehavior.ESTIMATE)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "CollectionGroup replies export fallback", e)
+                emptyList()
+            }
+            val reports = db.collection("reports")
+                .whereEqualTo("reporterId", uid)
+                .get()
+                .await()
+                .toObjects(FirestoreReport::class.java, ServerTimestampBehavior.ESTIMATE)
+
+            Result.success(
+                CloudUserExportData(
+                    userProfile = profile,
+                    savedItems = savedItems,
+                    eventLogs = eventLogs,
+                    topics = topics,
+                    replies = replies,
+                    reports = reports
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "users/$uid")
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun deleteDocRefsInBatches(refs: List<DocumentReference>) {
+        if (refs.isEmpty()) return
+        refs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { ref -> batch.delete(ref) }
+            batch.commit().await()
         }
     }
 
@@ -162,18 +268,68 @@ class FirestoreRepository(
         val userDoc = db.collection("users").document(uid)
         return try {
             val savedSnap = userDoc.collection("saved_items").get().await()
-            if (!savedSnap.isEmpty) {
-                val batch = db.batch()
-                savedSnap.documents.forEach { batch.delete(it.reference) }
-                batch.commit().await()
+            deleteDocRefsInBatches(savedSnap.documents.map { it.reference })
+
+            val logsSnap = userDoc.collection("event_logs").get().await()
+            deleteDocRefsInBatches(logsSnap.documents.map { it.reference })
+
+            val authoredRepliesSnap = try {
+                db.collectionGroup("replies")
+                    .whereEqualTo("authorId", uid)
+                    .get()
+                    .await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed querying authored replies for deletion", e)
+                null
             }
-            userDoc.delete().await()
+            authoredRepliesSnap?.let { snap ->
+                deleteDocRefsInBatches(snap.documents.map { it.reference })
+            }
+
+            val authoredTopicsSnap = db.collection("topics")
+                .whereEqualTo("authorId", uid)
+                .get()
+                .await()
+            for (topicDoc in authoredTopicsSnap.documents) {
+                val childReplies = topicDoc.reference.collection("replies")
+                    .whereEqualTo("authorId", uid)
+                    .get()
+                    .await()
+                deleteDocRefsInBatches(childReplies.documents.map { it.reference })
+            }
+            deleteDocRefsInBatches(authoredTopicsSnap.documents.map { it.reference })
+
+            if (userDoc.get().await().exists()) {
+                userDoc.delete().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, userDoc.path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAccountCompletely(): CloudDeletionOutcome {
+        val user = auth.currentUser ?: return CloudDeletionOutcome.Deleted
+        val profileDelete = deleteUserProfile()
+        if (profileDelete.isFailure) {
+            return CloudDeletionOutcome.Failed(
+                profileDelete.exceptionOrNull() ?: IllegalStateException("Cloud data deletion failed")
+            )
+        }
+        return try {
+            user.delete().await()
+            CloudDeletionOutcome.Deleted
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            CloudDeletionOutcome.RequiresReauth(e)
+        } catch (e: Exception) {
+            CloudDeletionOutcome.Failed(e)
         }
     }
 
@@ -304,6 +460,106 @@ class FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, "users/$uid/saved_items")
+            Result.failure(e)
+        }
+    }
+
+    fun observeEventLogs(): Flow<List<EventLogEntity>> = flow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "users/$uid/event_logs"
+        emitAll(
+            db.collection("users").document(uid).collection("event_logs")
+                .snapshots(MetadataChanges.EXCLUDE)
+                .map { snapshot ->
+                    snapshot.toObjects(FirestoreEventLog::class.java, ServerTimestampBehavior.ESTIMATE)
+                        .map { it.toEventLogEntity() }
+                        .sortedByDescending { it.updatedAtEpochMillis }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun upsertEventLog(entity: EventLogEntity): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Sign in required"))
+        val safeEventId = entity.eventId.trim().take(128)
+        if (safeEventId.isBlank() || safeEventId.contains('/') || safeEventId.contains('\\')) {
+            return Result.failure(IllegalArgumentException("Invalid event ID"))
+        }
+        val docRef = db.collection("users").document(uid).collection("event_logs").document(safeEventId)
+        val path = docRef.path
+        return try {
+            val safeTitle = entity.eventTitle.trim().ifBlank { "Archive Event" }.take(300)
+            val safeOrg = entity.organizer.trim().take(200)
+            val safeDateEpoch = entity.eventDateEpochMillis.coerceAtLeast(0L)
+            val safeNotes = entity.notes.trim().take(5000)
+            val safeTakeaways = entity.keyTakeaways.trim().take(2000)
+            val safeActionItems = entity.actionItems.trim().take(2000)
+
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "eventTitle" to safeTitle,
+                        "organizer" to safeOrg,
+                        "eventDateEpochMillis" to safeDateEpoch,
+                        "notes" to safeNotes,
+                        "keyTakeaways" to safeTakeaways,
+                        "actionItems" to safeActionItems,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "eventId" to safeEventId,
+                        "eventTitle" to safeTitle,
+                        "organizer" to safeOrg,
+                        "eventDateEpochMillis" to safeDateEpoch,
+                        "notes" to safeNotes,
+                        "keyTakeaways" to safeTakeaways,
+                        "actionItems" to safeActionItems,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteEventLog(eventId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Sign in required"))
+        if (eventId.isBlank()) return Result.success(Unit)
+        val docRef = db.collection("users").document(uid).collection("event_logs").document(eventId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
             Result.failure(e)
         }
     }

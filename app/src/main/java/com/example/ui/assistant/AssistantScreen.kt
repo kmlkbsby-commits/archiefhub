@@ -280,7 +280,7 @@ fun AssistantScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .widthIn(max = 260.dp)
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clickable { viewModel.sendAssistantQuery(prompt) }
                         .testTag("chip_prompt_${prompt.take(10)}")
                 ) {
@@ -359,9 +359,14 @@ fun MessageBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
+        val isRefusal = !isUser && message.isUncertain
         Card(
             colors = CardDefaults.cardColors(
-                containerColor = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                containerColor = when {
+                    isUser -> MaterialTheme.colorScheme.primary
+                    isRefusal -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                    else -> MaterialTheme.colorScheme.surface
+                }
             ),
             shape = RoundedCornerShape(
                 topStart = 16.dp,
@@ -370,7 +375,9 @@ fun MessageBubble(
                 bottomEnd = if (isUser) 2.dp else 16.dp
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth(if (isUser) 0.85f else 0.95f)
+            modifier = Modifier
+                .fillMaxWidth(if (isUser) 0.85f else 0.95f)
+                .testTag("assistant_message_${message.id}")
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 if (!isUser) {
@@ -381,18 +388,40 @@ fun MessageBubble(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
+                                imageVector = if (isRefusal) Icons.Default.ErrorOutline else Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = HeritageGoldDark,
+                                tint = if (isRefusal) MaterialTheme.colorScheme.error else HeritageGoldDark,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = strings.assistantTitle,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = HeritageGoldDark
+                                color = if (isRefusal) MaterialTheme.colorScheme.error else HeritageGoldDark
                             )
                         }
+                    }
+                    if (isRefusal) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.testTag("assistant_refusal_badge_${message.id}")
+                        ) {
+                            Text(
+                                text = strings.quality.assistantRefusalBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else if (message.citations.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.quality.assistantCitedBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -403,7 +432,55 @@ fun MessageBubble(
                     color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                 )
 
-                if (message.citations.isNotEmpty()) {
+                if (isRefusal && message.redirectInstitutions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.quality.assistantRedirectHeader,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("assistant_redirect_header_${message.id}")
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    message.redirectInstitutions.forEach { portal ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                                .clickable { onOpenUrl(portal.url) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = portal.title,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${portal.institution} • ${portal.url}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = strings.viewAtSource,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                } else if (message.citations.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     Spacer(modifier = Modifier.height(6.dp))

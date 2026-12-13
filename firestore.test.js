@@ -87,10 +87,12 @@ test("User profile & saved items: owner CRUD succeeds, cross-user & role escalat
     })
   );
 
-  // Partial update preserving createdAt succeeds
+  // Partial update preserving createdAt with Terms version and timestamp succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       rulesAccepted: true,
+      acceptedTermsVersion: "2026.1",
+      acceptedTermsAtEpochMillis: Date.now(),
       institution: "Gelders Archief",
       updatedAt: new Date(Date.now() - 1000),
     })
@@ -283,3 +285,134 @@ test("Admin & Moderation: unverified email spoof blocked; verified admin allowed
     })
   );
 });
+
+test("Professional event logs: owner create/partial update/list succeed, cross-user & tampering fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const past = new Date(Date.now() - 5000);
+
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("event_logs").get()
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_0").set({
+      userId: ALICE_UID,
+      eventId: "event_0",
+      eventTitle: "KVAN Vakbijeenkomst",
+      organizer: "KVAN",
+      eventDateEpochMillis: 1700000000000,
+      notes: "Belangrijke aandachtspunten rondom MDTO.",
+      keyTakeaways: "Metadata kwaliteit bij de bron.",
+      actionItems: "MDTO schema testen met team.",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").get()
+  );
+
+  // Partial update preserving createdAt, userId, and eventId succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_0").update({
+      notes: "Bijgewerkte notities na de sessie.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject mutating eventId or createdAt, injecting @DocumentId 'id', or future timestamp
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_0").update({
+      eventId: "other_event",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_1").set({
+      id: "event_1",
+      userId: ALICE_UID,
+      eventId: "event_1",
+      eventTitle: "Test",
+      organizer: "KVAN",
+      eventDateEpochMillis: 1700000000000,
+      notes: "Test",
+      keyTakeaways: "",
+      actionItems: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_2").set({
+      userId: ALICE_UID,
+      eventId: "event_2",
+      eventTitle: "Future TS",
+      organizer: "KVAN",
+      eventDateEpochMillis: 1700000000000,
+      notes: "Test",
+      keyTakeaways: "",
+      actionItems: "",
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: past,
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("event_logs").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("event_logs").doc("event_0").delete()
+  );
+});
+
+test("GDPR Art. 17 & 20: author can query own topics/replies/reports and delete own UGC, cross-user deletion fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("topics").doc("t_export").set({
+      channelId: "nl",
+      title: "AVG Export Test",
+      content: "Inhoud van Alice",
+      authorName: "Alice",
+      authorInstitution: "NA",
+      authorId: ALICE_UID,
+      repliesCount: 1,
+      likesCount: 0,
+      pinned: false,
+      status: "ACTIVE",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("topics").doc("t_export").collection("replies").doc("r_export").set({
+      topicId: "t_export",
+      content: "Eigen reactie van Alice",
+      authorName: "Alice",
+      authorInstitution: "NA",
+      authorId: ALICE_UID,
+      status: "ACTIVE",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Author lists own topics, collectionGroup replies, and own reports for Art. 20 export
+  await assertSucceeds(aliceDb.collection("topics").where("authorId", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collectionGroup("replies").where("authorId", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("reports").where("reporterId", "==", ALICE_UID).get());
+
+  // Cross-user cannot delete Alice's topic or reply
+  await assertFails(bobDb.collection("topics").doc("t_export").delete());
+  await assertFails(bobDb.collection("topics").doc("t_export").collection("replies").doc("r_export").delete());
+
+  // Author can permanently delete own reply and topic (Art. 17)
+  await assertSucceeds(aliceDb.collection("topics").doc("t_export").collection("replies").doc("r_export").delete());
+  await assertSucceeds(aliceDb.collection("topics").doc("t_export").delete());
+});
+
+

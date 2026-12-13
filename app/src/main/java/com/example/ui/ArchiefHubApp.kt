@@ -63,11 +63,15 @@ import com.example.ui.profile.ProfileScreen
 import com.example.ui.vacancies.VacancyDetailModal
 import com.example.ui.viewmodel.AiSummaryUiState
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.ui.viewmodel.RoadmapViewModel
 import com.example.util.AppStrings
 import kotlinx.coroutines.delay
 
 @Composable
-fun ArchiefHubApp(viewModel: ArchiefViewModel) {
+fun ArchiefHubApp(
+    viewModel: ArchiefViewModel,
+    roadmapViewModel: RoadmapViewModel? = null
+) {
     val isSystemDark = isSystemInDarkTheme()
     var currentDestination by remember { mutableStateOf(NavDestination.HOME) }
     var showCountryDialog by remember { mutableStateOf(false) }
@@ -82,6 +86,7 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
     val selectedDossier by viewModel.selectedDossierItem.collectAsStateWithLifecycle()
     val selectedVacancy by viewModel.selectedVacancyItem.collectAsStateWithLifecycle()
     val selectedRecord by viewModel.selectedArchiveRecord.collectAsStateWithLifecycle()
+    val pidHealthReports by viewModel.pidHealthReports.collectAsStateWithLifecycle()
     val linkErrorState by viewModel.linkErrorState.collectAsStateWithLifecycle()
     val summaryStates by viewModel.articleSummaryStates.collectAsStateWithLifecycle()
     val isDetectingLocation by viewModel.isDetectingLocation.collectAsStateWithLifecycle()
@@ -264,7 +269,8 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                                 DiscoveryScreen(
                                     viewModel = viewModel,
                                     onOpenNewsDetail = { item -> viewModel.selectNewsItem(item) },
-                                    onOpenDossierDetail = { dossier -> viewModel.selectDossierItem(dossier) }
+                                    onOpenDossierDetail = { dossier -> viewModel.selectDossierItem(dossier) },
+                                    roadmapViewModel = roadmapViewModel
                                 )
                             }
 
@@ -279,7 +285,8 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                             NavDestination.PROFILE -> {
                                 ProfileScreen(
                                     viewModel = viewModel,
-                                    onOpenCountryPicker = { showCountryDialog = true }
+                                    onOpenCountryPicker = { showCountryDialog = true },
+                                    roadmapViewModel = roadmapViewModel
                                 )
                             }
 
@@ -379,6 +386,8 @@ fun ArchiefHubApp(viewModel: ArchiefViewModel) {
                 record = record,
                 isSaved = isSaved,
                 languageCode = lang,
+                pidHealthReport = pidHealthReports[record.id],
+                onRefreshPid = { viewModel.verifyArchiveRecordPid(record, forceRefresh = true) },
                 onToggleSave = { viewModel.toggleSaveArchiveRecord(record, isSaved) },
                 onOpenLink = { viewModel.openSecureLink(context, record.persistentUrl) },
                 statusNotice = statusNotice,

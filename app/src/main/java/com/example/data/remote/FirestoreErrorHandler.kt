@@ -47,6 +47,6 @@ fun handleFirestoreError(
     try {
         Log.e("FirestoreError", payload, error)
     } catch (_: Throwable) {
-        println("[FirestoreError] $payload")
+        // Android Log unavailable in plain JVM tests
     }
 }

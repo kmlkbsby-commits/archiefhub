@@ -169,7 +169,7 @@ object LinkSecurityManager {
         try {
             Log.w(tag, message)
         } catch (_: Throwable) {
-            println("[$tag] $message")
+            // Android Log unavailable in plain JVM tests
         }
     }
 
@@ -177,7 +177,7 @@ object LinkSecurityManager {
         try {
             Log.e(tag, message, throwable)
         } catch (_: Throwable) {
-            println("[$tag] $message: ${throwable?.message}")
+            // Android Log unavailable in plain JVM tests
         }
     }
 

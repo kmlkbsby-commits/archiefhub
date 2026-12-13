@@ -1,5 +1,8 @@
 package com.example.ui.profile
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -42,11 +47,13 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,23 +85,41 @@ import com.example.data.auth.findActivity
 import com.example.data.local.SavedItemEntity
 import com.example.data.model.AppLanguage
 import com.example.data.model.Country
+import com.example.domain.compliance.ExportFormat
+import com.example.domain.compliance.GdprExportUiState
+import com.example.domain.focus.FocusModeHelper
 import com.example.ui.admin.AdminDashboardDialog
 import com.example.ui.components.ArchiefWideDialog
+import com.example.ui.components.BlockedUsersDialog
+import com.example.ui.components.GdprExportDialog
 import com.example.ui.components.LocationPermissionActionCard
+import com.example.ui.components.PermanentDeleteAccountDialog
+import com.example.ui.components.UgcTermsAcceptanceDialog
 import com.example.ui.components.adaptiveScroll
+import com.example.ui.components.formatComplianceEpoch
+import com.example.ui.roadmap.education.EducationAndInstitutionDialog
+import com.example.ui.roadmap.map.ArchiveMapDialog
+import com.example.ui.roadmap.media.ArchivalMediaWorkspaceDialog
 import com.example.ui.theme.HeritageGoldDark
 import com.example.ui.viewmodel.ArchiefViewModel
+import com.example.ui.viewmodel.RoadmapViewModel
 import com.example.util.AppStrings
 import com.example.util.LocalizedStrings
+import com.example.util.RoadmapStringsRegistry
+import com.example.util.ShareUtil
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     viewModel: ArchiefViewModel,
     onOpenCountryPicker: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    roadmapViewModel: RoadmapViewModel? = null
 ) {
     val context = LocalContext.current
+    val activeRoadmapVm = roadmapViewModel ?: remember(context) {
+        RoadmapViewModel.createForTest(context.applicationContext as android.app.Application)
+    }
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
     val firebaseUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
@@ -104,9 +129,13 @@ fun ProfileScreen(
     val archivalUsers by viewModel.archivalUsers.collectAsStateWithLifecycle()
     val recentlyViewed by viewModel.recentlyViewed.collectAsStateWithLifecycle()
     val isDetectingLocation by viewModel.isDetectingLocation.collectAsStateWithLifecycle()
+    val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
+    val gdprExportState by viewModel.gdprExportState.collectAsStateWithLifecycle()
+    val accountDeletionState by viewModel.accountDeletionState.collectAsStateWithLifecycle()
 
     val lang = preferences.selectedLanguageCode
     val strings = AppStrings.get(lang)
+    val rStrings = RoadmapStringsRegistry.get(lang)
     val isSignedIn = firebaseUser != null
 
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -116,7 +145,40 @@ fun ProfileScreen(
     var showTermsDialog by remember { mutableStateOf(false) }
     var showAdminDashboard by remember { mutableStateOf(false) }
     var showBugReportDialog by remember { mutableStateOf(false) }
+    var showGdprExportDialog by remember { mutableStateOf(false) }
+    var showBlockedUsersDialog by remember { mutableStateOf(false) }
+    var showUgcTermsDialog by remember { mutableStateOf(false) }
+    var showMediaWorkspaceDialog by remember { mutableStateOf(false) }
+    var showEducationDialog by remember { mutableStateOf(false) }
+    var showArchiveMapDialog by remember { mutableStateOf(false) }
+    var pendingExportToSave by remember { mutableStateOf<GdprExportUiState.Success?>(null) }
     var viewingSavedItem by remember { mutableStateOf<SavedItemEntity?>(null) }
+
+    fun writeExportToUri(uri: Uri?) {
+        val export = pendingExportToSave
+        pendingExportToSave = null
+        if (uri == null || export == null) return
+        try {
+            val wrote = context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(export.serializedContent.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                true
+            } ?: false
+            viewModel.postNotice(
+                if (wrote) strings.compliance.gdprFileSavedNotice else strings.compliance.gdprFileSaveErrorNotice
+            )
+        } catch (_: Exception) {
+            viewModel.postNotice(strings.compliance.gdprFileSaveErrorNotice)
+        }
+    }
+
+    val jsonSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> writeExportToUri(uri) }
+
+    val csvSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> writeExportToUri(uri) }
 
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -555,6 +617,7 @@ fun ProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -570,7 +633,11 @@ fun ProfileScreen(
                                 Column {
                                     Text(strings.settingQuietHours, style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        strings.quietHoursDesc,
+                                        text = if (FocusModeHelper.shouldDeferBackgroundSync(preferences.quietHoursEnabled)) {
+                                            strings.focusFaq.quietHoursActiveBadge
+                                        } else {
+                                            strings.focusFaq.quietHoursScheduleDesc
+                                        },
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -578,8 +645,74 @@ fun ProfileScreen(
                             }
                             Switch(
                                 checked = preferences.quietHoursEnabled,
-                                onCheckedChange = { viewModel.setQuietHours(it) }
+                                onCheckedChange = { viewModel.setQuietHours(it) },
+                                modifier = Modifier.testTag("switch_quiet_hours")
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.CenterFocusStrong, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(strings.focusFaq.focusModeTitle, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        strings.focusFaq.focusModeSubtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = preferences.focusModeEnabled,
+                                onCheckedChange = { viewModel.setFocusModeEnabled(it) },
+                                modifier = Modifier.testTag("switch_profile_focus_mode")
+                            )
+                        }
+
+                        if (preferences.focusModeEnabled || preferences.focusTopics.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = strings.focusFaq.focusTopicsHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FocusModeHelper.SUPPORTED_TOPICS.forEachIndexed { idx, topic ->
+                                        val selected = preferences.focusTopics.contains(topic)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { viewModel.toggleFocusTopic(topic) },
+                                            label = { Text(strings.localizeCategory(topic), style = MaterialTheme.typography.labelMedium) },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_focus_topic_$idx")
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -655,7 +788,79 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
-                                .clickable { viewModel.exportUserData(context) }
+                                .clickable { showUgcTermsDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_profile_terms_status"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Shield, contentDescription = null, tint = HeritageGoldDark)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(strings.compliance.termsStatusRowTitle, style = MaterialTheme.typography.bodyMedium)
+                                    val acceptedDate = formatComplianceEpoch(preferences.acceptedTermsAtEpochMillis)
+                                    Text(
+                                        text = if (preferences.hasAcceptedCurrentTerms && acceptedDate != null) {
+                                            "${strings.compliance.termsAcceptedStatusPrefix} $acceptedDate"
+                                        } else {
+                                            strings.compliance.termsNotAcceptedStatus
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        color = if (preferences.hasAcceptedCurrentTerms) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { showBlockedUsersDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_manage_blocked_users"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = strings.compliance.blockedUsersSubtitle(blockedUsers.size),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable {
+                                    viewModel.resetGdprExportState()
+                                    showGdprExportDialog = true
+                                }
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                                 .testTag("btn_avg_export"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -705,8 +910,12 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
-                                .clickable { showDeleteConfirmDialog = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .clickable {
+                                    viewModel.resetAccountDeletionState()
+                                    showDeleteConfirmDialog = true
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_profile_delete_account"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -721,6 +930,87 @@ fun ProfileScreen(
                                 Text(strings.deleteAccountBtn, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                             }
                             Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Roadmap & Modular Labs
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = rStrings.roadmapSectionTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = rStrings.roadmapSectionSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(12.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { showMediaWorkspaceDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_open_roadmap_media"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(rStrings.mediaWorkspaceTitle, style = MaterialTheme.typography.bodyMedium)
+                                Text(rStrings.mediaWorkspaceSubtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { showEducationDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_open_roadmap_education"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(rStrings.educationModeTitle, style = MaterialTheme.typography.bodyMedium)
+                                Text(rStrings.educationModeSubtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { showArchiveMapDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("btn_open_roadmap_map"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(rStrings.archiveMapTitle, style = MaterialTheme.typography.bodyMedium)
+                                Text(rStrings.archiveMapSubtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -956,56 +1246,126 @@ fun ProfileScreen(
         }
     }
 
-    if (showDeleteConfirmDialog) {
-        ArchiefWideDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            maxWidth = 500.dp,
-            header = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.deleteConfirmTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { showDeleteConfirmDialog = false },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = strings.close)
-                    }
+    if (showUgcTermsDialog) {
+        UgcTermsAcceptanceDialog(
+            strings = strings,
+            isCurrentVersionAccepted = preferences.hasAcceptedCurrentTerms,
+            acceptedAtEpochMillis = preferences.acceptedTermsAtEpochMillis,
+            onConfirm = {
+                viewModel.acceptCommunityRules()
+                showUgcTermsDialog = false
+            },
+            onDismiss = { showUgcTermsDialog = false }
+        )
+    }
+
+    if (showBlockedUsersDialog) {
+        BlockedUsersDialog(
+            strings = strings,
+            blockedUsers = blockedUsers,
+            onUnblock = { userId -> viewModel.unblockUser(userId) },
+            onDismiss = { showBlockedUsersDialog = false }
+        )
+    }
+
+    if (showGdprExportDialog) {
+        GdprExportDialog(
+            strings = strings,
+            exportState = gdprExportState,
+            onGenerate = { format -> viewModel.generateGdprExport(format) },
+            onSaveToDevice = { export ->
+                pendingExportToSave = export
+                if (export.format == ExportFormat.JSON) {
+                    jsonSaveLauncher.launch(export.fileName)
+                } else {
+                    csvSaveLauncher.launch(export.fileName)
                 }
             },
-            actions = {
-                TextButton(
-                    onClick = { showDeleteConfirmDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(strings.cancel)
+            onShareFile = { export ->
+                val shared = ShareUtil.shareExportFile(
+                    context = context,
+                    fileName = export.fileName,
+                    content = export.serializedContent,
+                    mimeType = export.format.mimeType,
+                    subject = strings.compliance.gdprExportDialogTitle,
+                    languageCode = lang
+                )
+                if (!shared) {
+                    viewModel.postNotice(strings.shareUnavailableNotice)
                 }
-                Button(
-                    onClick = {
-                        viewModel.deleteAccount()
-                        showDeleteConfirmDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(strings.confirmDeleteBtn)
-                }
+            },
+            onDismiss = {
+                showGdprExportDialog = false
+                viewModel.resetGdprExportState()
             }
-        ) {
-            Text(
-                text = strings.deleteConfirmBody,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            )
-        }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        PermanentDeleteAccountDialog(
+            strings = strings,
+            deletionState = accountDeletionState,
+            onConfirmDelete = { viewModel.deleteAccount() },
+            onReauthenticate = { viewModel.reauthenticateForDeletion(context.findActivity() ?: context) },
+            onDeletionCompleted = {
+                showDeleteConfirmDialog = false
+                viewModel.resetAccountDeletionState()
+            },
+            onDismiss = {
+                showDeleteConfirmDialog = false
+                viewModel.resetAccountDeletionState()
+            }
+        )
+    }
+
+    if (showMediaWorkspaceDialog) {
+        val mediaState by activeRoadmapVm.mediaUiState.collectAsStateWithLifecycle()
+        val playbackState by activeRoadmapVm.playbackState.collectAsStateWithLifecycle()
+        ArchivalMediaWorkspaceDialog(
+            languageCode = lang,
+            uiState = mediaState,
+            playbackState = playbackState,
+            onSelectAsset = { activeRoadmapVm.selectMediaAsset(it) },
+            onTogglePlayPause = { activeRoadmapVm.togglePlayPause(it) },
+            onSeekTo = { activeRoadmapVm.seekMediaTo(it) },
+            onSetSpeed = { activeRoadmapVm.setPlaybackSpeed(it) },
+            onRequestTranscription = { activeRoadmapVm.requestTranscription(it, lang) },
+            onOpenIiifManifest = { url -> viewModel.openSecureLink(context, url) },
+            onDismiss = { showMediaWorkspaceDialog = false }
+        )
+    }
+
+    if (showEducationDialog) {
+        val instState by activeRoadmapVm.institutionalState.collectAsStateWithLifecycle()
+        val eduState by activeRoadmapVm.educationUiState.collectAsStateWithLifecycle()
+        EducationAndInstitutionDialog(
+            languageCode = lang,
+            institutionalState = instState,
+            educationUiState = eduState,
+            onSelectDomain = { activeRoadmapVm.selectEducationDomain(it) },
+            onStartQuiz = { activeRoadmapVm.startCaseStudyQuiz(it) },
+            onSubmitAnswer = { sId, qId, optId -> activeRoadmapVm.submitQuizAnswer(sId, qId, optId) },
+            onDismissQuiz = { activeRoadmapVm.dismissQuizSession() },
+            onDismiss = { showEducationDialog = false }
+        )
+    }
+
+    if (showArchiveMapDialog) {
+        val mapState by activeRoadmapVm.archiveMapUiState.collectAsStateWithLifecycle()
+        val mapFilter by activeRoadmapVm.mapFilter.collectAsStateWithLifecycle()
+        ArchiveMapDialog(
+            languageCode = lang,
+            uiState = mapState,
+            filter = mapFilter,
+            onQueryChange = { activeRoadmapVm.updateMapQuery(it) },
+            onProvinceChange = { activeRoadmapVm.updateMapProvince(it) },
+            onToggleOaiOnly = { activeRoadmapVm.toggleMapOaiOnly() },
+            onToggleProximity = { activeRoadmapVm.toggleSortByProximity(context) },
+            onRefreshLocation = { activeRoadmapVm.refreshMapLocation(context) },
+            onSelectPin = { activeRoadmapVm.selectMapInstitution(it) },
+            onOpenUrl = { url -> viewModel.openSecureLink(context, url) },
+            onDismiss = { showArchiveMapDialog = false }
+        )
     }
 
     if (showPolicyDialog) {

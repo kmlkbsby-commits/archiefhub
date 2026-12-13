@@ -2,18 +2,22 @@ package com.example.data.repository
 
 import com.example.data.local.ArchiefDatabase
 import com.example.data.local.BlockedUserEntity
+import com.example.data.local.CachedOaiRecordEntity
 import com.example.data.local.ContentReportEntity
+import com.example.data.local.CustomOaiEndpointEntity
+import com.example.data.local.EventLogEntity
 import com.example.data.local.ForumReplyEntity
 import com.example.data.local.ForumTopicEntity
 import com.example.data.local.NewsItemEntity
 import com.example.data.local.RecentlyViewedEntity
 import com.example.data.local.SavedItemEntity
-import com.example.data.model.ArchivalUser
+import com.example.data.local.SyncMetadataEntity
 import com.example.data.model.ArchiveRecord
 import com.example.data.model.ContentType
 import com.example.data.model.Country
 import com.example.data.model.DossierItem
 import com.example.data.model.EventItem
+import com.example.data.model.EventLogEntry
 import com.example.data.model.ForumReply
 import com.example.data.model.ForumTopic
 import com.example.data.model.HeritageOrganization
@@ -23,6 +27,21 @@ import com.example.data.model.SpecialCalendarDay
 import com.example.data.model.SpecialDayCategory
 import com.example.data.model.VacancyItem
 import com.example.data.model.normalizeFirestoreSavedItemType
+import com.example.data.rag.LocalRagEngine
+import com.example.data.remote.api.ArchiefRetrofitFactory
+import com.example.data.remote.api.RssFeedApiService
+import com.example.data.remote.oai.OaiPmhClient
+import com.example.data.remote.rss.ArchivalFeedSource
+import com.example.data.remote.rss.RssAtomFeedParser
+import com.example.domain.community.ForumFaqFormatter
+import com.example.domain.community.LinkedFaqRef
+import com.example.domain.oai.OaiEndpointConfig
+import com.example.domain.oai.OaiMetadataFormat
+import com.example.domain.oai.OaiPmhPageResult
+import com.example.domain.oai.OaiRepositoryIdentity
+import com.example.domain.oai.OaiSet
+import com.example.domain.pid.PidHealthReport
+import com.example.domain.pid.VerifyPidHealthUseCase
 import com.example.util.LocalizedDateFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -30,15 +49,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import java.io.StringReader
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -48,24 +64,52 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class ArchiefRepository(
-    private val database: ArchiefDatabase? = null,
-    private val firestoreRepository: FirestoreRepository? = null
+data class SwrOaiHarvestOutcome(
+    val records: List<ArchiveRecord>,
+    val resumptionToken: com.example.domain.oai.OaiResumptionToken? = null,
+    val isFromCache: Boolean = false,
+    val isStale: Boolean = false,
+    val error: Throwable? = null
+)
+
+@Singleton
+class ArchiefRepository @Inject constructor(
+    private val database: ArchiefDatabase?,
+    private val firestoreRepository: FirestoreRepository?,
+    val oaiPmhClient: OaiPmhClient,
+    val pidVerifier: VerifyPidHealthUseCase,
+    private val rssFeedApi: RssFeedApiService,
+    private val localRagEngine: LocalRagEngine?
 ) {
+
+    constructor(
+        database: ArchiefDatabase? = null,
+        firestoreRepository: FirestoreRepository? = null
+    ) : this(
+        database = database,
+        firestoreRepository = firestoreRepository,
+        oaiPmhClient = OaiPmhClient(),
+        pidVerifier = VerifyPidHealthUseCase(),
+        rssFeedApi = ArchiefRetrofitFactory.createRssFeedApi(),
+        localRagEngine = database?.let { LocalRagEngine(it.ragChunkDao()) }
+    )
 
     private val savedItemDao = database?.savedItemDao()
     private val newsDao = database?.newsDao()
+    private val cachedOaiRecordDao = database?.cachedOaiRecordDao()
+    private val syncMetadataDao = database?.syncMetadataDao()
     private val moderationDao = database?.moderationDao()
     private val forumDao = database?.forumDao()
     private val recentlyViewedDao = database?.recentlyViewedDao()
+    private val oaiEndpointDao = database?.oaiEndpointDao()
+    private val eventLogDao = database?.eventLogDao()
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
-        .build()
+    private val _inMemoryCustomEndpoints = MutableStateFlow<List<OaiEndpointConfig>>(emptyList())
+    private val _inMemoryEventLogs = MutableStateFlow<List<EventLogEntry>>(emptyList())
+    private val _inMemoryNewsSyncMeta = MutableStateFlow<SyncMetadataEntity?>(null)
 
     private val syncMutex = Mutex()
     @Volatile
@@ -592,27 +636,65 @@ class ArchiefRepository(
 
     private val _forumReplies = MutableStateFlow<Map<String, List<ForumReply>>>(emptyMap())
 
+    val newsSyncMetadata: Flow<SyncMetadataEntity?> =
+        syncMetadataDao?.observeByKey(NEWS_SYNC_KEY) ?: _inMemoryNewsSyncMeta
+
+    fun observeSyncMetadata(syncKey: String): Flow<SyncMetadataEntity?> =
+        syncMetadataDao?.observeByKey(syncKey) ?: MutableStateFlow(null)
+
+    private fun NewsItem.toEntity(): NewsItemEntity = NewsItemEntity(
+        id = id,
+        title = title,
+        summary = summary,
+        fullSummary = fullSummary,
+        sourceName = sourceName,
+        sourceUrl = sourceUrl,
+        publishedDate = publishedDate,
+        countryCode = countryCode,
+        languageCode = languageCode,
+        category = category,
+        rights = rights,
+        verificationDate = verificationDate,
+        readTimeMinutes = readTimeMinutes,
+        publishedEpochMillis = publishedEpochMillis
+    )
+
+    private fun NewsItemEntity.toDomain(): NewsItem = NewsItem(
+        id = id,
+        title = title,
+        summary = summary,
+        fullSummary = fullSummary,
+        sourceName = sourceName,
+        sourceUrl = sourceUrl,
+        publishedDate = publishedDate,
+        countryCode = countryCode,
+        languageCode = languageCode,
+        category = category,
+        rights = rights,
+        verificationDate = verificationDate,
+        readTimeMinutes = readTimeMinutes,
+        publishedEpochMillis = publishedEpochMillis
+    )
+
+    suspend fun ensureCuratedNewsSeeded() {
+        val dao = newsDao ?: return
+        if (dao.getCachedCount() == 0) {
+            dao.insertSeedIfAbsent(_newsItems.value.map { it.toEntity() })
+        }
+    }
+
+    /**
+     * Single Source of Truth (Room Flow) for News items.
+     * Emits immediately from Room cache (seeding baseline institutional articles once if empty).
+     */
     val newsItems: Flow<List<NewsItem>> = if (newsDao != null) {
-        combine(_newsItems, newsDao.getAllCachedNews()) { curated, cached ->
-            val cachedItems = cached.map { entity ->
-                NewsItem(
-                    id = entity.id,
-                    title = entity.title,
-                    summary = entity.summary,
-                    fullSummary = entity.fullSummary,
-                    sourceName = entity.sourceName,
-                    sourceUrl = entity.sourceUrl,
-                    publishedDate = entity.publishedDate,
-                    countryCode = entity.countryCode,
-                    languageCode = entity.languageCode,
-                    category = entity.category,
-                    rights = entity.rights,
-                    verificationDate = entity.verificationDate,
-                    readTimeMinutes = entity.readTimeMinutes,
-                    publishedEpochMillis = entity.publishedEpochMillis
-                )
-            }
-            (cachedItems + curated).distinctBy { it.id }
+        flow {
+            ensureCuratedNewsSeeded()
+            emitAll(
+                newsDao.getAllCachedNews().map { entities ->
+                    if (entities.isEmpty()) _newsItems.value else entities.map { it.toDomain() }
+                }
+            )
         }
     } else {
         _newsItems
@@ -632,145 +714,386 @@ class ArchiefRepository(
     }
 
     /**
-     * Synchronizes latest official Rijksoverheid RSS items when online and caches them in Room.
-     * Uses single-flight synchronization and a 3-minute cooldown unless [force] is true.
-     * Returns true when the sync succeeded (or cache is fresh), false when fetching failed.
+     * Stale-While-Revalidate (SWR) RSS/Atom sync into Room cache ([cached_news] + [sync_metadata]).
+     * On network errors, preserves all cached Room rows and records error state in [sync_metadata].
      */
     suspend fun syncLatestArchiveData(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         syncMutex.withLock {
+            ensureCuratedNewsSeeded()
             val nowMs = System.currentTimeMillis()
-            if (!force && lastSuccessfulSyncEpochMs > 0L && (nowMs - lastSuccessfulSyncEpochMs) < syncCooldownMs) {
+            val existingMeta = syncMetadataDao?.getByKey(NEWS_SYNC_KEY)
+            val isMetaFresh = existingMeta != null &&
+                existingMeta.status == "FRESH" &&
+                (nowMs - existingMeta.lastSyncedAtEpochMillis) < existingMeta.ttlMillis
+            if (!force && (isMetaFresh || (lastSuccessfulSyncEpochMs > 0L && (nowMs - lastSuccessfulSyncEpochMs) < syncCooldownMs))) {
                 return@withLock true
             }
 
-            val fetched = fetchRijksoverheidRssItems("https://feeds.rijksoverheid.nl/nieuws.rss")
-                ?: return@withLock false
+            syncMetadataDao?.upsert(
+                SyncMetadataEntity(
+                    syncKey = NEWS_SYNC_KEY,
+                    lastSyncedAtEpochMillis = existingMeta?.lastSyncedAtEpochMillis ?: 0L,
+                    ttlMillis = NEWS_TTL_MS,
+                    status = "SYNCING",
+                    lastError = null,
+                    itemCount = newsDao?.getCachedCount() ?: _newsItems.value.size
+                )
+            )
 
-            _lastUpdatedTime.value = LocalTime.now().format(TIME_HH_MM_FORMATTER)
-            lastSuccessfulSyncEpochMs = System.currentTimeMillis()
-
-            if (fetched.isNotEmpty()) {
-                val existingIds = _newsItems.value.map { it.id }.toSet()
-                val newUnique = fetched.filter { it.id !in existingIds }
-                if (newUnique.isNotEmpty()) {
-                    _newsItems.value = (newUnique + _newsItems.value).distinctBy { it.id }
-                    newsDao?.insertAll(
-                        newUnique.map { item ->
-                            NewsItemEntity(
-                                id = item.id,
-                                title = item.title,
-                                summary = item.summary,
-                                fullSummary = item.fullSummary,
-                                sourceName = item.sourceName,
-                                sourceUrl = item.sourceUrl,
-                                publishedDate = item.publishedDate,
-                                countryCode = item.countryCode,
-                                languageCode = item.languageCode,
-                                category = item.category,
-                                rights = item.rights,
-                                verificationDate = item.verificationDate,
-                                readTimeMinutes = item.readTimeMinutes,
-                                publishedEpochMillis = item.publishedEpochMillis
-                            )
-                        }
-                    )
+            var anyFeedSucceeded = false
+            val aggregated = mutableListOf<NewsItem>()
+            var lastErrorMsg: String? = null
+            for (feed in ArchivalFeedSource.OFFICIAL_FEEDS) {
+                try {
+                    val xml = fetchFeedXml(feed.feedUrl)
+                    if (xml != null) {
+                        anyFeedSucceeded = true
+                        aggregated.addAll(RssAtomFeedParser.parse(xml, feed, maxItems = 5))
+                    }
+                } catch (e: Exception) {
+                    lastErrorMsg = e.localizedMessage
                 }
             }
+
+            if (!anyFeedSucceeded) {
+                val errMeta = SyncMetadataEntity(
+                    syncKey = NEWS_SYNC_KEY,
+                    lastSyncedAtEpochMillis = existingMeta?.lastSyncedAtEpochMillis ?: 0L,
+                    ttlMillis = NEWS_TTL_MS,
+                    status = "ERROR",
+                    lastError = lastErrorMsg ?: "RSS feeds unreachable",
+                    itemCount = newsDao?.getCachedCount() ?: _newsItems.value.size
+                )
+                syncMetadataDao?.upsert(errMeta)
+                _inMemoryNewsSyncMeta.value = errMeta
+                return@withLock false
+            }
+
+            val completedAt = System.currentTimeMillis()
+            _lastUpdatedTime.value = LocalTime.now().format(TIME_HH_MM_FORMATTER)
+            lastSuccessfulSyncEpochMs = completedAt
+
+            val uniqueFetched = aggregated.distinctBy { it.sourceUrl }
+            if (uniqueFetched.isNotEmpty()) {
+                val existingUrls = _newsItems.value.map { it.sourceUrl }.toSet()
+                val newUnique = uniqueFetched.filter { it.sourceUrl !in existingUrls }
+                if (newUnique.isNotEmpty()) {
+                    _newsItems.value = (newUnique + _newsItems.value).distinctBy { it.id }
+                    newsDao?.insertAll(newUnique.map { it.toEntity() })
+                    localRagEngine?.indexNewsItems(newUnique)
+                }
+            }
+
+            val freshMeta = SyncMetadataEntity(
+                syncKey = NEWS_SYNC_KEY,
+                lastSyncedAtEpochMillis = completedAt,
+                ttlMillis = NEWS_TTL_MS,
+                status = "FRESH",
+                lastError = null,
+                itemCount = newsDao?.getCachedCount() ?: _newsItems.value.size
+            )
+            syncMetadataDao?.upsert(freshMeta)
+            _inMemoryNewsSyncMeta.value = freshMeta
             true
         }
     }
 
-    private fun fetchRijksoverheidRssItems(feedUrl: String): List<NewsItem>? {
+    private suspend fun fetchFeedXml(feedUrl: String): String? {
         return try {
-            val request = Request.Builder()
-                .url(feedUrl)
-                .header("User-Agent", "ArchiefHub/1.0 (Android; Culture & Archives)")
-                .build()
-            val xml = httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return null
-                }
-                response.body?.string().orEmpty()
+            val response = rssFeedApi.fetchFeedXml(feedUrl)
+            if (!response.isSuccessful) {
+                response.errorBody()?.close()
+                return null
             }
-            if (xml.isBlank()) return emptyList()
-
-            val factory = XmlPullParserFactory.newInstance()
-            val parser = factory.newPullParser()
-            parser.setInput(StringReader(xml))
-
-            val results = mutableListOf<NewsItem>()
-            var inItem = false
-            var tagName = ""
-            var title = ""
-            var link = ""
-            var desc = ""
-            var pubDate = ""
-
-            var eventType = parser.eventType
-            while (eventType != XmlPullParser.END_DOCUMENT && results.size < 3) {
-                when (eventType) {
-                    XmlPullParser.START_TAG -> {
-                        tagName = parser.name ?: ""
-                        if (tagName.equals("item", ignoreCase = true)) {
-                            inItem = true
-                            title = ""
-                            link = ""
-                            desc = ""
-                            pubDate = ""
-                        }
-                    }
-                    XmlPullParser.TEXT -> {
-                        if (inItem) {
-                            val txt = parser.text.orEmpty()
-                            when {
-                                tagName.equals("title", ignoreCase = true) -> title += txt
-                                tagName.equals("link", ignoreCase = true) -> link += txt
-                                tagName.equals("description", ignoreCase = true) -> desc += txt
-                                tagName.equals("pubDate", ignoreCase = true) -> pubDate += txt
-                            }
-                        }
-                    }
-                    XmlPullParser.END_TAG -> {
-                        if (parser.name.equals("item", ignoreCase = true) && inItem) {
-                            inItem = false
-                            val cleanTitle = title.trim()
-                            val cleanLink = link.trim()
-                            val cleanDesc = desc.replace(Regex("<[^>]*>"), "").trim()
-                            val relevant = cleanTitle.contains("archief", ignoreCase = true) ||
-                                cleanTitle.contains("erfgoed", ignoreCase = true) ||
-                                cleanTitle.contains("open", ignoreCase = true) ||
-                                cleanTitle.contains("cultuur", ignoreCase = true) ||
-                                cleanTitle.contains("informatie", ignoreCase = true) ||
-                                cleanTitle.contains("digitaal", ignoreCase = true)
-                            if (cleanTitle.isNotBlank() && cleanLink.startsWith("https://") && relevant) {
-                                results.add(
-                                    NewsItem(
-                                        id = "rss_ro_${cleanLink.hashCode()}",
-                                        title = cleanTitle,
-                                        summary = cleanDesc.ifBlank { cleanTitle },
-                                        fullSummary = cleanDesc.ifBlank { cleanTitle },
-                                        sourceName = "Rijksoverheid (Live RSS)",
-                                        sourceUrl = cleanLink,
-                                        publishedDate = pubDate.take(16).ifBlank { "Live" },
-                                        countryCode = "NL",
-                                        languageCode = "nl",
-                                        category = "Wetgeving & Beleid",
-                                        rights = "Rijksoverheid Open Data / CC0",
-                                        verificationDate = "Live gesynchroniseerd uit Rijksoverheid RSS",
-                                        readTimeMinutes = 3
-                                    )
-                                )
-                            }
-                        }
-                        tagName = ""
-                    }
-                }
-                eventType = parser.next()
-            }
-            results
+            response.body()?.use { it.string() }?.takeIf { it.isNotBlank() }
         } catch (_: Exception) {
             null
         }
+    }
+
+    // PID Verification
+    suspend fun verifyRecordPid(rawPidOrUrl: String, forceRefresh: Boolean = false): PidHealthReport {
+        return pidVerifier.verify(rawPidOrUrl, forceRefresh = forceRefresh)
+    }
+
+    // OAI-PMH Endpoints & Harvesting
+    val oaiEndpoints: Flow<List<OaiEndpointConfig>> = if (oaiEndpointDao != null) {
+        oaiEndpointDao.getAllEndpoints().map { customEntities ->
+            val customConfigs = customEntities.map { entity ->
+                OaiEndpointConfig(
+                    id = entity.id,
+                    name = entity.name,
+                    baseUrl = entity.baseUrl,
+                    defaultMetadataPrefix = entity.defaultMetadataPrefix,
+                    isBuiltIn = false,
+                    repositoryName = entity.repositoryName,
+                    earliestDatestamp = entity.earliestDatestamp,
+                    adminEmail = entity.adminEmail
+                )
+            }
+            OaiEndpointConfig.OFFICIAL_ENDPOINTS + customConfigs
+        }
+    } else {
+        _inMemoryCustomEndpoints.map { custom ->
+            OaiEndpointConfig.OFFICIAL_ENDPOINTS + custom
+        }
+    }
+
+    suspend fun addAndVerifyCustomOaiEndpoint(displayName: String, rawBaseUrl: String): Result<OaiEndpointConfig> {
+        val cleanUrl = try {
+            oaiPmhClient.validateEndpointBaseUrl(rawBaseUrl)
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val identity = oaiPmhClient.identify(cleanUrl).getOrElse { return Result.failure(it) }
+        val formats = oaiPmhClient.listMetadataFormats(cleanUrl).getOrDefault(emptyList())
+        val preferredPrefix = formats.firstOrNull { it.metadataPrefix.equals("oai_ead", ignoreCase = true) }?.metadataPrefix
+            ?: formats.firstOrNull { it.metadataPrefix.equals("oai_dc", ignoreCase = true) }?.metadataPrefix
+            ?: formats.firstOrNull()?.metadataPrefix
+            ?: "oai_dc"
+
+        val finalName = displayName.trim().ifBlank { identity.repositoryName.ifBlank { cleanUrl } }
+        val config = OaiEndpointConfig(
+            id = "oai_custom_${cleanUrl.hashCode()}",
+            name = finalName,
+            baseUrl = cleanUrl,
+            defaultMetadataPrefix = preferredPrefix,
+            isBuiltIn = false,
+            repositoryName = identity.repositoryName,
+            earliestDatestamp = identity.earliestDatestamp,
+            adminEmail = identity.adminEmails.firstOrNull()
+        )
+        if (oaiEndpointDao != null) {
+            oaiEndpointDao.insertEndpoint(
+                CustomOaiEndpointEntity(
+                    id = config.id,
+                    name = config.name,
+                    baseUrl = config.baseUrl,
+                    defaultMetadataPrefix = config.defaultMetadataPrefix,
+                    repositoryName = config.repositoryName,
+                    earliestDatestamp = config.earliestDatestamp,
+                    adminEmail = config.adminEmail
+                )
+            )
+        } else {
+            _inMemoryCustomEndpoints.value = (_inMemoryCustomEndpoints.value.filter { it.id != config.id } + config)
+        }
+        return Result.success(config)
+    }
+
+    suspend fun removeCustomOaiEndpoint(id: String) {
+        oaiEndpointDao?.deleteById(id)
+        _inMemoryCustomEndpoints.value = _inMemoryCustomEndpoints.value.filter { it.id != id }
+    }
+
+    suspend fun identifyOaiEndpoint(baseUrl: String): Result<OaiRepositoryIdentity> =
+        oaiPmhClient.identify(baseUrl)
+
+    suspend fun listOaiFormats(baseUrl: String): Result<List<OaiMetadataFormat>> =
+        oaiPmhClient.listMetadataFormats(baseUrl)
+
+    suspend fun listOaiSets(baseUrl: String): Result<List<OaiSet>> =
+        oaiPmhClient.listSets(baseUrl).map { it.first }
+
+    fun oaiSyncKey(endpointId: String, metadataPrefix: String, setSpec: String?): String =
+        "oai:${endpointId}:${metadataPrefix}:${setSpec.orEmpty()}"
+
+    fun observeCachedOaiRecords(
+        endpointId: String,
+        metadataPrefix: String,
+        setSpec: String? = null
+    ): Flow<List<ArchiveRecord>> {
+        val dao = cachedOaiRecordDao ?: return MutableStateFlow(emptyList())
+        return dao.observeRecords(endpointId, metadataPrefix, setSpec.orEmpty()).map { list ->
+            list.map { it.toDomain() }
+        }
+    }
+
+    suspend fun getCachedOaiRecordsOnce(
+        endpointId: String,
+        metadataPrefix: String,
+        setSpec: String? = null
+    ): List<ArchiveRecord> {
+        return cachedOaiRecordDao
+            ?.getRecordsOnce(endpointId, metadataPrefix, setSpec.orEmpty())
+            ?.map { it.toDomain() }
+            ?: emptyList()
+    }
+
+    suspend fun isOaiCacheFresh(
+        endpointId: String,
+        metadataPrefix: String,
+        setSpec: String? = null
+    ): Boolean {
+        val key = oaiSyncKey(endpointId, metadataPrefix, setSpec)
+        val meta = syncMetadataDao?.getByKey(key) ?: return false
+        return meta.status == "FRESH" && (System.currentTimeMillis() - meta.lastSyncedAtEpochMillis) < meta.ttlMillis
+    }
+
+    suspend fun harvestOaiRecords(
+        endpoint: OaiEndpointConfig,
+        metadataPrefix: String = endpoint.defaultMetadataPrefix,
+        setSpec: String? = null,
+        resumptionToken: String? = null
+    ): Result<OaiPmhPageResult> {
+        val key = oaiSyncKey(endpoint.id, metadataPrefix, setSpec)
+        val result = oaiPmhClient.listRecords(
+            baseUrl = endpoint.baseUrl,
+            metadataPrefix = metadataPrefix,
+            setSpec = setSpec,
+            resumptionToken = resumptionToken,
+            endpointDisplayName = endpoint.name
+        )
+        result.onSuccess { page ->
+            val now = System.currentTimeMillis()
+            val dao = cachedOaiRecordDao
+            if (dao != null) {
+                val existingCount = if (resumptionToken.isNullOrBlank()) {
+                    0
+                } else {
+                    dao.getRecordsOnce(endpoint.id, metadataPrefix, setSpec.orEmpty()).size
+                }
+                val entities = page.records.mapIndexed { idx, rec ->
+                    rec.toCachedOaiEntity(
+                        endpointId = endpoint.id,
+                        metadataPrefix = metadataPrefix,
+                        setSpec = setSpec.orEmpty(),
+                        orderIndex = existingCount + idx,
+                        cachedAtEpochMillis = now
+                    )
+                }
+                if (resumptionToken.isNullOrBlank()) {
+                    dao.replaceForQuery(endpoint.id, metadataPrefix, setSpec.orEmpty(), entities)
+                } else {
+                    dao.upsertAll(entities)
+                }
+                syncMetadataDao?.upsert(
+                    SyncMetadataEntity(
+                        syncKey = key,
+                        lastSyncedAtEpochMillis = now,
+                        ttlMillis = OAI_TTL_MS,
+                        status = "FRESH",
+                        lastError = null,
+                        itemCount = existingCount + entities.size
+                    )
+                )
+            }
+            if (page.records.isNotEmpty()) {
+                localRagEngine?.indexArchiveRecords(page.records)
+            }
+        }.onFailure { err ->
+            val existingMeta = syncMetadataDao?.getByKey(key)
+            syncMetadataDao?.upsert(
+                SyncMetadataEntity(
+                    syncKey = key,
+                    lastSyncedAtEpochMillis = existingMeta?.lastSyncedAtEpochMillis ?: 0L,
+                    ttlMillis = OAI_TTL_MS,
+                    status = "ERROR",
+                    lastError = err.localizedMessage ?: "OAI-PMH sync failed",
+                    itemCount = cachedOaiRecordDao?.getRecordsOnce(endpoint.id, metadataPrefix, setSpec.orEmpty())?.size ?: 0
+                )
+            )
+        }
+        return result
+    }
+
+    private fun ArchiveRecord.toCachedOaiEntity(
+        endpointId: String,
+        metadataPrefix: String,
+        setSpec: String,
+        orderIndex: Int,
+        cachedAtEpochMillis: Long
+    ): CachedOaiRecordEntity = CachedOaiRecordEntity(
+        id = id,
+        endpointId = endpointId,
+        metadataPrefix = metadataPrefix,
+        setSpec = setSpec,
+        title = title,
+        institution = institution,
+        persistentUrl = persistentUrl,
+        datePeriod = datePeriod,
+        collectionName = collectionName,
+        description = description,
+        rightsStatement = rightsStatement,
+        rightsUrl = rightsUrl,
+        catalogType = catalogType,
+        pidIdentifier = pidIdentifier,
+        oaiIdentifier = oaiIdentifier,
+        sourceEndpointName = sourceEndpointName,
+        orderIndex = orderIndex,
+        cachedAtEpochMillis = cachedAtEpochMillis
+    )
+
+    private fun CachedOaiRecordEntity.toDomain(): ArchiveRecord = ArchiveRecord(
+        id = id,
+        title = title,
+        institution = institution,
+        persistentUrl = persistentUrl,
+        datePeriod = datePeriod,
+        collectionName = collectionName,
+        description = description,
+        rightsStatement = rightsStatement,
+        rightsUrl = rightsUrl,
+        catalogType = catalogType,
+        pidIdentifier = pidIdentifier,
+        oaiIdentifier = oaiIdentifier,
+        sourceEndpointName = sourceEndpointName
+    )
+
+    // Professional Event Log (Mesleki Günlük)
+    val eventLogs: Flow<List<EventLogEntry>> = if (eventLogDao != null) {
+        eventLogDao.getAllLogs().map { list ->
+            list.map { e ->
+                EventLogEntry(
+                    eventId = e.eventId,
+                    eventTitle = e.eventTitle,
+                    organizer = e.organizer,
+                    eventDateEpochMillis = e.eventDateEpochMillis,
+                    notes = e.notes,
+                    keyTakeaways = e.keyTakeaways,
+                    actionItems = e.actionItems,
+                    updatedAtEpochMillis = e.updatedAtEpochMillis
+                )
+            }
+        }
+    } else {
+        _inMemoryEventLogs
+    }
+
+    suspend fun syncEventLogsFromCloud(cloudLogs: List<EventLogEntity>) {
+        if (eventLogDao != null && cloudLogs.isNotEmpty()) {
+            eventLogDao.upsertAll(cloudLogs)
+        }
+    }
+
+    suspend fun saveEventLog(entry: EventLogEntry) {
+        val entity = EventLogEntity(
+            eventId = entry.eventId,
+            eventTitle = entry.eventTitle,
+            organizer = entry.organizer,
+            eventDateEpochMillis = entry.eventDateEpochMillis,
+            notes = entry.notes,
+            keyTakeaways = entry.keyTakeaways,
+            actionItems = entry.actionItems,
+            updatedAtEpochMillis = entry.updatedAtEpochMillis
+        )
+        if (eventLogDao != null) {
+            eventLogDao.upsertLog(entity)
+        } else {
+            _inMemoryEventLogs.value = (listOf(entry) + _inMemoryEventLogs.value.filter { it.eventId != entry.eventId })
+        }
+        firestoreRepository?.takeIf { it.currentUser() != null }?.upsertEventLog(entity)
+    }
+
+    suspend fun deleteEventLog(eventId: String) {
+        eventLogDao?.deleteByEventId(eventId)
+        _inMemoryEventLogs.value = _inMemoryEventLogs.value.filter { it.eventId != eventId }
+        firestoreRepository?.takeIf { it.currentUser() != null }?.deleteEventLog(eventId)
+    }
+
+    suspend fun clearAllEventLogs() {
+        eventLogDao?.clearAll()
+        _inMemoryEventLogs.value = emptyList()
     }
 
     // Flow of forum topics filtered by blocked users and persisted in Room
@@ -780,18 +1103,20 @@ class ArchiefRepository(
             val blockedSet = blockedIds.toSet()
             if (dbEntities.isNotEmpty()) {
                 val dbTopics = dbEntities.filter { it.authorId !in blockedSet }.map { entity ->
+                    val parsed = ForumFaqFormatter.parseContentAndRefs(entity.content)
+                    val storedRefs = ForumFaqFormatter.deserializeRefsFromStorage(entity.linkedFaqRefsRaw)
                     ForumTopic(
                         id = entity.id,
                         channelId = entity.channelId,
                         title = entity.title,
-                        content = entity.content,
+                        content = parsed.cleanContent,
                         authorName = entity.authorName,
                         authorInstitution = entity.authorInstitution,
                         timestamp = entity.timestamp,
                         repliesCount = entity.repliesCount,
                         isPinned = entity.isPinned,
-                        isDemo = entity.isDemo,
-                        authorId = entity.authorId
+                        authorId = entity.authorId,
+                        linkedFaqRefs = (storedRefs + parsed.refs).distinctBy { it.documentId }
                     )
                 }
                 // Also merge any memory seed topics that are not in DB
@@ -937,18 +1262,27 @@ class ArchiefRepository(
     }
 
     // Forum operations
-    suspend fun addTopic(channelId: String, title: String, content: String, authorName: String, authorInstitution: String) {
+    suspend fun addTopic(
+        channelId: String,
+        title: String,
+        content: String,
+        authorName: String,
+        authorInstitution: String,
+        linkedFaqRefs: List<LinkedFaqRef> = emptyList()
+    ) {
+        val parsed = ForumFaqFormatter.parseContentAndRefs(content)
+        val mergedRefs = (linkedFaqRefs + parsed.refs).distinctBy { it.documentId }
         val newTopic = ForumTopic(
             id = "topic_${UUID.randomUUID()}",
             channelId = channelId,
             title = title,
-            content = content,
+            content = parsed.cleanContent,
             authorName = authorName.ifBlank { "Vakgenoot" },
             authorInstitution = authorInstitution.ifBlank { "Archiefprofessional" },
             timestamp = "Zojuist",
             repliesCount = 0,
-            isDemo = false,
-            authorId = "current_user"
+            authorId = "current_user",
+            linkedFaqRefs = mergedRefs
         )
         if (forumDao != null) {
             forumDao.insertTopic(
@@ -962,7 +1296,7 @@ class ArchiefRepository(
                     timestamp = newTopic.timestamp,
                     repliesCount = newTopic.repliesCount,
                     isPinned = newTopic.isPinned,
-                    isDemo = newTopic.isDemo,
+                    linkedFaqRefsRaw = ForumFaqFormatter.serializeRefsForStorage(mergedRefs),
                     authorId = newTopic.authorId
                 )
             )
@@ -1028,8 +1362,73 @@ class ArchiefRepository(
         _reportedTopics.value = listOf(newReport) + _reportedTopics.value
     }
 
+    val blockedUsers: Flow<List<BlockedUserEntity>> =
+        moderationDao?.getAllBlockedUsers() ?: MutableStateFlow(emptyList())
+
     suspend fun blockUser(userId: String, userName: String) {
         moderationDao?.blockUser(BlockedUserEntity(userId = userId, userName = userName))
+    }
+
+    suspend fun unblockUser(userId: String) {
+        moderationDao?.unblockUser(userId)
+    }
+
+    data class LocalExportSnapshot(
+        val savedItems: List<SavedItemEntity> = emptyList(),
+        val eventLogs: List<EventLogEntity> = emptyList(),
+        val recentlyViewed: List<RecentlyViewedEntity> = emptyList(),
+        val blockedUsers: List<BlockedUserEntity> = emptyList(),
+        val reports: List<ContentReportEntity> = emptyList(),
+        val localTopics: List<ForumTopicEntity> = emptyList(),
+        val localReplies: List<ForumReplyEntity> = emptyList()
+    )
+
+    suspend fun getLocalExportSnapshot(authorId: String?): LocalExportSnapshot = withContext(Dispatchers.IO) {
+        val uid = authorId?.takeIf { it.isNotBlank() }
+        val localTopics = if (uid != null && forumDao != null) {
+            forumDao.getTopicsByAuthorOnce(uid)
+        } else {
+            emptyList()
+        }
+        val localReplies = if (uid != null && forumDao != null) {
+            forumDao.getRepliesByAuthorOnce(uid)
+        } else {
+            emptyList()
+        }
+        LocalExportSnapshot(
+            savedItems = savedItemDao?.getAllSavedItemsOnce() ?: emptyList(),
+            eventLogs = eventLogDao?.getAllLogsOnce() ?: emptyList(),
+            recentlyViewed = recentlyViewedDao?.getAllRecentItemsOnce() ?: _inMemoryRecentlyViewed.value,
+            blockedUsers = moderationDao?.getAllBlockedUsersOnce() ?: emptyList(),
+            reports = moderationDao?.getAllReportsOnce() ?: emptyList(),
+            localTopics = localTopics,
+            localReplies = localReplies
+        )
+    }
+
+    suspend fun clearAllLocalUserAndCachedData(authorId: String? = null) = withContext(Dispatchers.IO) {
+        savedItemDao?.clearAll()
+        recentlyViewedDao?.clearAll()
+        eventLogDao?.clearAll()
+        moderationDao?.clearBlockedUsers()
+        moderationDao?.clearReports()
+        oaiEndpointDao?.clearAll()
+        database?.pidHealthCacheDao()?.clearAll()
+        cachedOaiRecordDao?.clearAll()
+        syncMetadataDao?.clearAll()
+        if (!authorId.isNullOrBlank()) {
+            forumDao?.deleteRepliesByAuthor(authorId)
+            forumDao?.deleteTopicsByAuthor(authorId)
+        } else {
+            forumDao?.clearAllReplies()
+            forumDao?.clearAllTopics()
+        }
+        _inMemoryRecentlyViewed.value = emptyList()
+        _inMemoryEventLogs.value = emptyList()
+        _inMemoryCustomEndpoints.value = emptyList()
+        _forumTopics.value = emptyList()
+        _forumReplies.value = emptyMap()
+        _reportedTopics.value = emptyList()
     }
 
     // Recently Viewed persistence
@@ -1376,14 +1775,11 @@ class ArchiefRepository(
         resolveReportedTopic(topicId, remove)
     }
 
-    fun addVacancy(vacancy: VacancyItem) {
-        _vacancies.value = listOf(vacancy) + _vacancies.value
-    }
-
-    // Registered Archival Community Members for Beheerderspaneel (Zero dummy users policy)
-    val archivalUsers: List<ArchivalUser> = emptyList()
-
     companion object {
+        const val NEWS_SYNC_KEY = "news_rss_feed"
+        const val NEWS_TTL_MS = 15 * 60 * 1000L
+        const val OAI_TTL_MS = 10 * 60 * 1000L
+
         private val TIME_HH_MM_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val REPORT_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter
             .ofPattern("dd-MM HH:mm", Locale.forLanguageTag("nl"))
